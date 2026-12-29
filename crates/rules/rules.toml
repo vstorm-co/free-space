@@ -4,175 +4,175 @@
 #   cost    = why the user should decide even though it can be restored
 
 [[known]]
-name = "Pakiety Pythona (uv)"
+name = "Python packages (uv)"
 paths = [".cache/uv", "AppData/Local/uv/cache"]
 restore = "automatic"
 
 [[known]]
-name = "Pakiety Pythona (pip)"
+name = "Python packages (pip)"
 paths = ["Library/Caches/pip", ".cache/pip", "AppData/Local/pip/Cache"]
 restore = "automatic"
 
 [[known]]
-name = "Pakiety npm"
+name = "npm packages"
 paths = [".npm/_cacache", "AppData/Local/npm-cache/_cacache"]
 restore = "automatic"
 
 [[known]]
-name = "Pakiety Bun"
+name = "Bun packages"
 paths = [".bun/install/cache"]
 restore = "automatic"
 
 [[known]]
-name = "Pakiety Yarn"
+name = "Yarn packages"
 paths = ["Library/Caches/Yarn", ".cache/yarn", "AppData/Local/Yarn/Cache"]
 restore = "automatic"
 
 [[known]]
-name = "Pakiety Rusta"
+name = "Rust packages"
 paths = [".cargo/registry"]
 restore = "automatic"
 
 [[known]]
-name = "Moduły Go"
+name = "Go modules"
 paths = ["go/pkg/mod"]
 restore = "automatic"
 
 [[known]]
-name = "Cache budowania Go"
+name = "Go build cache"
 paths = ["Library/Caches/go-build", ".cache/go-build", "AppData/Local/go-build"]
 restore = "automatic"
 
 [[known]]
-name = "Pakiety Gradle"
+name = "Gradle packages"
 paths = [".gradle/caches"]
 restore = "automatic"
 
 [[known]]
-name = "Pakiety NuGet"
+name = "NuGet packages"
 paths = [".nuget/packages"]
 restore = "automatic"
 
 [[known]]
-name = "Pobrane pliki Homebrew"
+name = "Homebrew downloads"
 paths = ["Library/Caches/Homebrew"]
 restore = "automatic"
 
 [[known]]
-name = "Środowiska pre-commit"
+name = "pre-commit environments"
 paths = [".cache/pre-commit"]
 restore = "automatic"
 
 [[known]]
-name = "Pliki budowania Xcode"
+name = "Xcode build files"
 paths = ["Library/Developer/Xcode/DerivedData"]
 restore = "automatic"
 
 [[known]]
-name = "Przeglądarki Playwright"
+name = "Playwright browsers"
 paths = ["Library/Caches/ms-playwright", ".cache/ms-playwright", "AppData/Local/ms-playwright"]
 restore = "npx playwright install"
 
 [[known]]
-name = "Przeglądarki Puppeteer"
+name = "Puppeteer browsers"
 paths = [".cache/puppeteer"]
 restore = "npx puppeteer browsers install"
 
 [[known]]
-name = "Środowiska uruchomieniowe Codex"
+name = "Codex runtimes"
 paths = [".cache/codex-runtimes"]
 restore = "automatic"
 
 [[known]]
-name = "Biblioteki Maven"
+name = "Maven libraries"
 paths = [".m2/repository"]
 restore = "automatic"
-cost = "mogą tu być biblioteki zbudowane tylko na tym komputerze"
+cost = "may hold libraries built only on this computer"
 
 [[known]]
-name = "Modele Hugging Face"
+name = "Hugging Face models"
 topic = "models"
 paths = [".cache/huggingface/hub"]
 restore = "automatic"
-cost = "modele pobierają się długo, a część mogła zniknąć z internetu"
+cost = "models take long to download, and some may be gone from the internet"
 
 [[known]]
-name = "Modele PyTorch"
+name = "PyTorch models"
 topic = "models"
 paths = [".cache/torch"]
 restore = "automatic"
-cost = "modele pobierają się długo"
+cost = "models take long to download"
 
 [[known]]
-name = "Modele Ollama"
+name = "Ollama models"
 topic = "models"
 paths = [".ollama/models"]
 restore = "automatic"
-cost = "modele pobierają się długo"
+cost = "models take long to download"
 
 [[known]]
-name = "Wersje Rusta"
+name = "Rust toolchains"
 topic = "tools"
 paths = [".rustup/toolchains"]
 restore = "rustup toolchain install stable"
-cost = "bez nich nie zbudujesz projektów w Ruście"
+cost = "Rust projects cannot be built without them"
 
 [[known]]
-name = "Historia Claude Code"
+name = "Claude Code history"
 topic = "history"
 paths = [".claude/projects"]
 
 [[known]]
-name = "Historia Codex"
+name = "Codex history"
 topic = "history"
 paths = [".codex/sessions"]
 
 [[known]]
-name = "Maszyna wirtualna Colima"
+name = "Colima virtual machine"
 topic = "containers"
 paths = [".colima"]
 
 [[known]]
-name = "Cache Chrome"
+name = "Chrome cache"
 topic = "caches"
 paths = ["Library/Caches/Google/Chrome"]
 restore = "automatic"
 
 [[known]]
-name = "Cache Firefoksa"
+name = "Firefox cache"
 topic = "caches"
 paths = ["Library/Caches/Firefox"]
 restore = "automatic"
 
 [[known]]
-name = "Cache programów JetBrains"
+name = "JetBrains cache"
 topic = "caches"
 paths = ["Library/Caches/JetBrains"]
 restore = "automatic"
-cost = "jest tu też lokalna historia zmian w plikach"
+cost = "also holds the local history of file changes"
 
 [[known]]
-name = "Kopie zapasowe iPhone'a i iPada"
+name = "iPhone and iPad backups"
 topic = "phone_backups"
 paths = ["Library/Application Support/MobileSync/Backup"]
 
 [[known]]
-name = "Kosz"
+name = "Trash"
 topic = "trash"
 paths = [".Trash"]
 
 [[known]]
-name = "Poczta"
+name = "Mail"
 topic = "mail"
 paths = ["Library/Mail"]
 
 [[known]]
-name = "Wiadomości i załączniki"
+name = "Messages and attachments"
 topic = "mail"
 paths = ["Library/Messages"]
 
 [[known]]
-name = "Biblioteka Zdjęć"
+name = "Photos library"
 topic = "photos"
 paths = ["Pictures/Photos Library.photoslibrary"]
 

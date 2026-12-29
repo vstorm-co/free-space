@@ -22,7 +22,7 @@ pub(crate) fn find(tree: &Tree, machine: &Machine) -> Vec<Candidate> {
         .map(|((app, id), opened)| {
             let used = opened.max(last_trace(app, &machine.home));
             let mut evidence = Evidence::new(
-                Restore::Command("instalacja od nowa".into()),
+                Restore::Command("install it again".into()),
                 machine.usage(&app.path),
             );
             // A program in use needs no older traces.

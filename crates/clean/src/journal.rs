@@ -3,7 +3,7 @@
 
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, Write},
+    io::{self, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
 };
 
@@ -63,11 +63,18 @@ pub(crate) struct Journal {
 impl Journal {
     pub(crate) fn open(dir: &Path) -> io::Result<Self> {
         let path = dir.join(FILE);
-        let file = OpenOptions::new().create(true).append(true).open(&path)?;
+        // Not `append`: Windows then refuses to cut the file. The removal lock keeps
+        // other writers away.
+        let mut file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)?;
         // A crash may leave half of the last line. Its step had not begun yet.
         let bytes = fs::read(&path)?;
         let whole = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
         file.set_len(whole as u64)?;
+        file.seek(SeekFrom::End(0))?;
         Ok(Self { file })
     }
 

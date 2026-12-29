@@ -1,6 +1,7 @@
 //! `freespace`: shows what could be removed and removes what is safe and confirmed.
 
 mod clean;
+mod language;
 mod text;
 
 use std::{
@@ -15,51 +16,56 @@ use freespace_rules::{Catalog, Machine, Report, analyse, data_dir, scan_root};
 use freespace_scan::{SkipReason, Skipped, Space, scan, space};
 use serde::Serialize;
 
+use language::{Language, say};
+
 #[derive(Parser)]
 #[command(
     name = "freespace",
     version,
-    about = "Pokazuje, co zajmuje miejsce, i usuwa to, co bezpieczne"
+    about = "Shows what takes up space and removes what is safe"
 )]
 struct Cli {
+    /// Language of the output
+    #[arg(long, global = true, value_enum, default_value = "en")]
+    language: Language,
     #[command(subcommand)]
     command: Command,
 }
 
 #[derive(Subcommand)]
 enum Command {
-    /// Skanuje cały dysk. Niczego nie usuwa.
+    /// Scan the whole disk. Removes nothing.
     Scan {
-        /// Inny katalog domowy. Skan obejmie tylko ten katalog.
+        /// Another home folder. Only this folder is scanned.
         #[arg(long)]
         home: Option<PathBuf>,
-        /// Wypisz wynik jako JSON
+        /// Print the result as JSON
         #[arg(long)]
         json: bool,
-        /// Nie pytaj Dockera
+        /// Do not ask Docker
         #[arg(long)]
         no_docker: bool,
-        /// Pokaż też każdą drobną pozycję osobno
+        /// List every small item too
         #[arg(long)]
         all: bool,
     },
-    /// Usuwa bezpieczne pozycje, które wybierzesz i potwierdzisz.
+    /// Remove the safe items you choose and confirm.
     Clean {
-        /// Foldery do usunięcia. Bez nich program pokaże listę i zapyta.
+        /// Folders to remove. Without them the program shows a list and asks.
         paths: Vec<PathBuf>,
-        /// Inny katalog domowy
+        /// Another home folder
         #[arg(long)]
         home: Option<PathBuf>,
-        /// Nie pytaj Dockera
+        /// Do not ask Docker
         #[arg(long)]
         no_docker: bool,
-        /// Nie pytaj o potwierdzenie. Wymaga podania folderów.
+        /// Skip the confirmation. Needs folders named.
         #[arg(long, requires = "paths")]
         yes: bool,
     },
-    /// Pokazuje, co zostało usunięte i jak to przywrócić.
+    /// Show what was removed and how to bring it back.
     History {
-        /// Inny katalog domowy
+        /// Another home folder
         #[arg(long)]
         home: Option<PathBuf>,
     },
@@ -79,7 +85,9 @@ struct Output<'a> {
 }
 
 fn main() -> ExitCode {
-    let result = match Cli::parse().command {
+    let cli = Cli::parse();
+    language::choose(cli.language);
+    let result = match cli.command {
         Command::Scan {
             home,
             json,
@@ -102,15 +110,19 @@ fn main() -> ExitCode {
         // The reader of a pipe, such as `head`, may stop early.
         Err(e) if e.kind() == io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("Nie udało się: {e}");
+            eprintln!("{}", say!("Failed: {}", "Nie udało się: {}", e));
             ExitCode::FAILURE
         }
     }
 }
 
 fn home_or_default(home: Option<PathBuf>) -> io::Result<PathBuf> {
-    home.or_else(env::home_dir)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "nie znam katalogu domowego"))
+    home.or_else(env::home_dir).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            say!("the home folder is not known", "nie znam katalogu domowego"),
+        )
+    })
 }
 
 fn show(home: Option<PathBuf>, json: bool, no_docker: bool, all: bool) -> io::Result<()> {

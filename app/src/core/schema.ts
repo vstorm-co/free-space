@@ -54,6 +54,8 @@ const restore = z.discriminatedUnion("how", [
 const item = z
   .object({
     id: z.number(),
+    /** A single file, not a folder. */
+    file: z.boolean(),
     kind: z.enum([
       "worktree",
       "known",
@@ -116,6 +118,9 @@ export const scanResultSchema = z.object({
     }),
   ),
 });
+
+/** Item id to an image as a data URL. */
+export const iconsSchema = z.record(z.string(), z.string().startsWith("data:image/"));
 
 export const scanEventSchema = z.discriminatedUnion("event", [
   z.object({ event: z.literal("walking"), files: z.number(), bytes: z.number() }),

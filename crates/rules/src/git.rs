@@ -160,7 +160,15 @@ pub fn worktree_origin(worktree: &Path) -> io::Result<WorktreeOrigin> {
         Ok::<_, io::Error>(out.trim_end_matches('\n').to_owned())
     };
     let common_dir = worktree_git_dir(worktree)
-        .and_then(|d| Some(fs::canonicalize(d).ok()?.parent()?.parent()?.to_path_buf()))
+        .and_then(|d| {
+            Some(
+                dunce::canonicalize(d)
+                    .ok()?
+                    .parent()?
+                    .parent()?
+                    .to_path_buf(),
+            )
+        })
         .ok_or_else(|| io::Error::other("not a linked worktree"))?;
     let branch = text(&["branch", "--show-current"])?;
     Ok(WorktreeOrigin {

@@ -26,7 +26,10 @@ pub(crate) fn find(tree: &Tree, machine: &Machine) -> Vec<Candidate> {
         .flat_map(|place| children(&machine.home.join(place)));
     let in_home = children(&machine.home).iter().filter(|id| {
         let name = tree.dir(**id).name.to_string_lossy();
-        !name.starts_with('.') && name != "Library" && !PLACES.contains(&name.as_ref())
+        // Programs may live in the home folder too, and have their own detector.
+        !name.starts_with('.')
+            && !["Library", "Applications"].contains(&name.as_ref())
+            && !PLACES.contains(&name.as_ref())
     });
     let folders = in_places
         .chain(in_home)

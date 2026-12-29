@@ -1,9 +1,10 @@
 //! The window. It shows what the core found and passes on what the user chose.
 //! The page never sends paths, only numbers of items from the last scan.
 
+mod icons;
 mod session;
 
-use std::{path::PathBuf, sync::Arc};
+use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
 use freespace_scan::Space;
 use session::{Choice, CleanEvent, Failure, ScanEvent, ScanResult, Session, Summary};
@@ -33,6 +34,20 @@ async fn clean(
     let session = Arc::clone(&session);
     // A removal goes on without a window, and history records it.
     in_background(move || session.clean(&choice, &|e| drop(events.send(e)))).await
+}
+
+/// Item id to a picture of the program behind it.
+#[tauri::command]
+async fn icons(session: Shared<'_>, choice: Choice) -> Result<HashMap<usize, String>, Failure> {
+    let session = Arc::clone(&session);
+    in_background(move || {
+        let apps = session.apps_of(&choice)?;
+        Ok(apps
+            .into_iter()
+            .filter_map(|(id, app)| Some((id, icons::of(&app)?)))
+            .collect())
+    })
+    .await
 }
 
 /// Finishes the item in progress and leaves the rest alone.
@@ -95,7 +110,8 @@ pub fn run() -> tauri::Result<()> {
             stop,
             reveal,
             reveal_kept,
-            open_access
+            open_access,
+            icons
         ])
         .run(tauri::generate_context!())
 }

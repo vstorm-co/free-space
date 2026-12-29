@@ -8,5 +8,6 @@
 - Verdicts with evidence: safe, decide, keep.
 - Docker containers, volumes, images and build cache, listed separately.
 - Removal of safe items with a second check, saved files, a journal and recovery after an interruption.
-- Window with a ring and one list, in light and dark.
+- Window with a ring and one list, in light and dark, with icons of programs, folders and files.
 - `freespace` command: `scan`, `clean`, `history`.
+- English and Polish, in the window and with `--language` on the command line.

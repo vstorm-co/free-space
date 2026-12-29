@@ -27,7 +27,7 @@ struct Home {
 impl Home {
     fn new() -> Self {
         let temp = tempfile::tempdir().unwrap();
-        let path = fs::canonicalize(temp.path()).unwrap();
+        let path = dunce::canonicalize(temp.path()).unwrap();
         Self { _temp: temp, path }
     }
 
@@ -310,28 +310,26 @@ fn only_one_removal_runs_at_a_time() {
     assert_eq!(error.kind(), io::ErrorKind::ResourceBusy);
 }
 
+fn copy(from: &Path, to: &Path) {
+    fs::create_dir(to).unwrap();
+    for entry in fs::read_dir(from).unwrap().map(Result::unwrap) {
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
 /// Runs a full removal, then rebuilds the disk as it was when the power went out.
 fn interrupted(stage_reached: &str) -> (Home, PathBuf) {
     let home = Home::with_worktree();
     let spare = home.at("spare");
-    let copied = Command::new("cp")
-        .arg("-R")
-        .arg(home.at(TASK))
-        .arg(&spare)
-        .status()
-        .unwrap();
-    assert!(copied.success());
+    copy(&home.at(TASK), &spare);
     let admin = home.at("app/.git/worktrees/task");
     let admin_spare = home.at("admin");
-    assert!(
-        Command::new("cp")
-            .arg("-R")
-            .arg(&admin)
-            .arg(&admin_spare)
-            .status()
-            .unwrap()
-            .success()
-    );
+    copy(&admin, &admin_spare);
     let removed = home.remove(&home.candidate(TASK)).unwrap();
 
     let data = data_dir(&home.path);
@@ -411,4 +409,24 @@ fn files_that_resist_are_reported_and_retried() {
     flag("nouchg", &home.aside().join("blob"));
     let (_cleaner, recovered) = Cleaner::open(&home.path).unwrap();
     assert_eq!(*recovered[0].result.as_ref().unwrap(), Stage::Done);
+}
+
+#[test]
+fn a_line_cut_by_a_crash_does_not_spoil_the_journal() {
+    let home = Home::with_cache();
+    home.remove(&home.candidate(CACHE)).unwrap();
+    let path = data_dir(&home.path).join("history.jsonl");
+    let whole = fs::read(&path).unwrap();
+    fs::write(&path, [whole.as_slice(), b"{\"event\":\"sta"].concat()).unwrap();
+
+    home.write(".npm/_cacache/blob", &"x".repeat(12_000_000));
+    home.remove(&home.candidate(CACHE)).unwrap();
+
+    assert!(fs::read(&path).unwrap().starts_with(&whole));
+    let stages: Vec<Stage> = history(&home.path)
+        .unwrap()
+        .iter()
+        .map(|r| r.stage)
+        .collect();
+    assert_eq!(stages, [Stage::Done, Stage::Done]);
 }

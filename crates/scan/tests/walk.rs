@@ -97,7 +97,7 @@ fn reports_what_it_could_not_or_must_not_read() {
     let dir = tempfile::tempdir().unwrap();
     write(&dir.path().join("private/x"), 10);
     write(&dir.path().join("closed/x"), 10);
-    let root = fs::canonicalize(dir.path()).unwrap();
+    let root = dunce::canonicalize(dir.path()).unwrap();
     fs::set_permissions(root.join("closed"), fs::Permissions::from_mode(0o000)).unwrap();
     let options = ScanOptions {
         exclude: vec![root.join("private")],

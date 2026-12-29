@@ -15,6 +15,7 @@ name = "freespace"
 path = "src/main.rs"
 
 [dependencies]
+dunce.workspace = true
 freespace-scan.workspace = true
 freespace-verdict.workspace = true
 freespace-rules.workspace = true

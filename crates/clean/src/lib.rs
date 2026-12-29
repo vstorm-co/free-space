@@ -101,7 +101,7 @@ impl Cleaner {
     /// # Errors
     /// `ResourceBusy` when another removal is running.
     pub fn open(home: &Path) -> io::Result<(Self, Vec<Recovered>)> {
-        let home = fs::canonicalize(home)?;
+        let home = dunce::canonicalize(home)?;
         let dir = data_dir(&home);
         files::private_dir(&dir)?;
         let lock = File::create(dir.join("lock"))?;
@@ -287,7 +287,7 @@ impl Cleaner {
             && !path.starts_with(&self.dir)
             && fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
             // Equal only when no part of the path is a symbolic link.
-            && fs::canonicalize(path).is_ok_and(|real| real == path)
+            && dunce::canonicalize(path).is_ok_and(|real| real == path)
     }
 
     fn aside(&self, entry: &Entry) -> PathBuf {

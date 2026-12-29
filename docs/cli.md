@@ -6,6 +6,8 @@ The `freespace` command uses the same core as the window.
 cargo install --git https://github.com/vstorm-co/free-space freespace-cli
 ```
 
+Output is in English. Add `--language pl` to any command for Polish; `--json` is the same in both.
+
 ## `freespace scan`
 
 Scans the disk and changes nothing.

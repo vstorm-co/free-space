@@ -49,7 +49,7 @@ impl Machine {
     /// # Errors
     /// Fails when `home` does not exist.
     pub fn current(home: &Path) -> io::Result<Self> {
-        let home = fs::canonicalize(home)?;
+        let home = dunce::canonicalize(home)?;
         let apps = installed_apps(&home);
         Ok(Self {
             now: now(),

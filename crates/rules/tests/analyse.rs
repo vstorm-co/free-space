@@ -28,7 +28,7 @@ struct Home {
 impl Home {
     fn new() -> Self {
         let temp = tempfile::tempdir().unwrap();
-        let path = fs::canonicalize(temp.path()).unwrap();
+        let path = dunce::canonicalize(temp.path()).unwrap();
         Self {
             _temp: temp,
             path,
@@ -372,7 +372,13 @@ fn safe_candidates_say_how_much_space_is_certain_to_come_back() {
     )
     .unwrap();
     let report = home.report(0);
-    let exclusive = only(&report, Kind::Known).exclusive.unwrap();
+    let exclusive = only(&report, Kind::Known).exclusive;
+    if cfg!(windows) {
+        // The link count is not known there, so nothing is promised.
+        assert_eq!(exclusive, None);
+        return;
+    }
+    let exclusive = exclusive.unwrap();
     assert!((12_000_000..13_000_000).contains(&exclusive), "{exclusive}");
 }
 
@@ -486,4 +492,18 @@ fn a_program_nobody_opens_is_a_question() {
         holds(only(&home.report(10), Kind::Program)),
         [Hold::UsedLately { days: 10 }]
     );
+}
+
+#[test]
+fn programs_in_the_home_folder_are_programs() {
+    let mut home = Home::new();
+    home.write("Applications/Editor.app/Contents/data", 150_000_000);
+    home.apps.push(App {
+        name: "Editor".into(),
+        path: home.path.join("Applications/Editor.app"),
+        id: None,
+    });
+    let report = home.report(0);
+    assert_eq!(only(&report, Kind::Program).name, "Editor");
+    assert!(!report.candidates.iter().any(|c| c.kind == Kind::Personal));
 }

@@ -1,4 +1,4 @@
-//! Polish text for people. Programs should read `--json`.
+//! Text for people. Programs should read `--json`.
 
 use std::{
     io::{self, Write},
@@ -8,7 +8,10 @@ use std::{
 use freespace_rules::{Candidate, DockerStatus, Location, Machine};
 use freespace_verdict::{Doubt, Hold, Restore, Verdict};
 
-use crate::Output;
+use crate::{
+    Output,
+    language::{Language, language, name, rule_text, say},
+};
 
 /// Items below this size share one line.
 const SMALL: u64 = 100_000_000;
@@ -19,22 +22,39 @@ pub(crate) fn print(
     machine: &Machine,
     all: bool,
 ) -> io::Result<()> {
+    let read = size(output.scanned_bytes);
+    let files = output.scanned_files;
     write!(
         out,
-        "Przejrzane: {} plików, {}",
-        output.scanned_files,
-        size(output.scanned_bytes)
+        "{}",
+        say!(
+            "Scanned: {} files, {}",
+            "Przejrzane: {} plików, {}",
+            files,
+            read
+        )
     )?;
     if let Some(disk) = output.disk {
-        write!(out, ". Wolne: {} z {}", size(disk.free), size(disk.total))?;
+        let (free, total) = (size(disk.free), size(disk.total));
+        write!(
+            out,
+            "{}",
+            say!(". Free: {} of {}", ". Wolne: {} z {}", free, total)
+        )?;
     }
     writeln!(out)?;
 
     type Matches = fn(&Verdict) -> bool;
-    let sections: [(&str, Matches); 3] = [
-        ("Możesz usunąć", |v| matches!(v, Verdict::Safe { .. })),
-        ("Zdecyduj", |v| matches!(v, Verdict::Decide { .. })),
-        ("Zostaje", |v| matches!(v, Verdict::Keep { .. })),
+    let sections: [(String, Matches); 3] = [
+        (say!("You can remove", "Możesz usunąć"), |v| {
+            matches!(v, Verdict::Safe { .. })
+        }),
+        (say!("You decide", "Zdecyduj"), |v| {
+            matches!(v, Verdict::Decide { .. })
+        }),
+        (say!("Stays", "Zostaje"), |v| {
+            matches!(v, Verdict::Keep { .. })
+        }),
     ];
     for (title, matches) in sections {
         let found: Vec<&Candidate> = output
@@ -57,9 +77,13 @@ pub(crate) fn print(
             let total = small.iter().map(|c| c.allocated).sum();
             writeln!(
                 out,
-                "  {:>8}  Drobne pozycje: {} (pokaże je `--all`)",
+                "  {:>8}  {}",
                 size(total),
-                small.len()
+                say!(
+                    "Small items: {} (`--all` shows them)",
+                    "Drobne pozycje: {} (pokaże je `--all`)",
+                    small.len()
+                )
             )?;
         }
     }
@@ -67,29 +91,54 @@ pub(crate) fn print(
     for dead in &output.report.dead_worktrees {
         writeln!(
             out,
-            "\n{}: git pamięta usunięte worktrees ({}). Porządkuje je `git worktree prune`.",
+            "\n{}: {}",
             short(&dead.repository, &machine.home),
-            dead.missing.len()
+            say!(
+                "git remembers deleted worktrees ({}). Tidy up with `git worktree prune`.",
+                "git pamięta usunięte worktrees ({}). Porządkuje je `git worktree prune`.",
+                dead.missing.len()
+            )
         )?;
     }
     match output.report.docker {
-        DockerStatus::NotRunning => {
-            writeln!(out, "\nDocker nie odpowiada, więc go nie policzyłem.")?
-        }
-        DockerStatus::Remote => {
-            writeln!(out, "\nDocker działa na innym komputerze, więc go pomijam.")?
-        }
+        DockerStatus::NotRunning => writeln!(
+            out,
+            "\n{}",
+            say!(
+                "Docker does not answer, so it is not counted.",
+                "Docker nie odpowiada, więc go nie policzyłem."
+            )
+        )?,
+        DockerStatus::Remote => writeln!(
+            out,
+            "\n{}",
+            say!(
+                "Docker runs on another computer, so it is skipped.",
+                "Docker działa na innym komputerze, więc go pomijam."
+            )
+        )?,
         DockerStatus::Checked | DockerStatus::NotInstalled | DockerStatus::Skipped => {}
     }
     if !output.skipped.is_empty() || !output.unreadable.is_empty() {
         writeln!(
             out,
-            "\nPominięte foldery (dane innych aplikacji, chmura): {}. Bez dostępu: {}.",
-            output.skipped.len(),
-            output.unreadable.len()
+            "\n{}",
+            say!(
+                "Skipped folders (data of other programs, cloud): {}. No access: {}.",
+                "Pominięte foldery (dane innych aplikacji, chmura): {}. Bez dostępu: {}.",
+                output.skipped.len(),
+                output.unreadable.len()
+            )
         )?;
     }
-    writeln!(out, "Nic nie zostało usunięte. Usuwa `freespace clean`.")
+    writeln!(
+        out,
+        "{}",
+        say!(
+            "Nothing was removed. `freespace clean` does that.",
+            "Nic nie zostało usunięte. Usuwa `freespace clean`."
+        )
+    )
 }
 
 pub(crate) fn print_candidate(
@@ -101,7 +150,7 @@ pub(crate) fn print_candidate(
         out,
         "  {:>8}  {}",
         size(candidate.allocated),
-        candidate.name
+        name(candidate)
     )?;
     if let Location::Path(path) = &candidate.location {
         writeln!(out, "            {}", short(path, home))?;
@@ -116,7 +165,8 @@ pub(crate) fn explain(candidate: &Candidate) -> String {
         .exclusive
         .filter(|e| *e < candidate.allocated / 10 * 9)
     {
-        parts.push(format!(
+        parts.push(say!(
+            "frees at least {}, the rest may be shared",
             "na pewno zwolni {}, reszta bywa współdzielona",
             size(exclusive)
         ));
@@ -128,9 +178,17 @@ pub(crate) fn reasons(verdict: &Verdict, restore: &Restore) -> Vec<String> {
     match verdict {
         Verdict::Safe { save_first } => {
             let mut parts = vec![match restore {
-                Restore::Automatic => "odtworzy się samo, gdy będzie potrzebne".to_owned(),
-                Restore::Command(command) => format!("wróci przez `{command}`"),
-                Restore::NotKnown => "nie wiadomo, jak to odtworzyć".to_owned(),
+                Restore::Automatic => say!(
+                    "comes back on its own when needed",
+                    "odtworzy się samo, gdy będzie potrzebne"
+                ),
+                Restore::Command(command) => {
+                    say!("comes back with `{}`", "wróci przez `{}`", command)
+                }
+                Restore::NotKnown => say!(
+                    "no known way to restore it",
+                    "nie wiadomo, jak to odtworzyć"
+                ),
             }];
             if !save_first.is_empty() {
                 let names: Vec<_> = save_first
@@ -140,11 +198,16 @@ pub(crate) fn reasons(verdict: &Verdict, restore: &Restore) -> Vec<String> {
                     .collect();
                 let more = save_first.len().saturating_sub(3);
                 let more = if more > 0 {
-                    format!(" i {more} innych")
+                    say!(" and {} more", " i {} innych", more)
                 } else {
                     String::new()
                 };
-                parts.push(format!("najpierw zachowaj: {}{more}", names.join(", ")));
+                parts.push(say!(
+                    "save first: {}{}",
+                    "najpierw zachowaj: {}{}",
+                    names.join(", "),
+                    more
+                ));
             }
             parts
         }
@@ -155,59 +218,135 @@ pub(crate) fn reasons(verdict: &Verdict, restore: &Restore) -> Vec<String> {
 
 fn hold(hold: &Hold) -> String {
     match hold {
-        Hold::InUse { by } => format!("teraz używa tego: {}", by.join(", ")),
-        Hold::UnsavedChanges { files } => format!("niezapisane zmiany w git, plików: {files}"),
-        Hold::CommitsOnlyHere => "ma commity, których nie ma nigdzie indziej".into(),
-        Hold::GitOperationInProgress => "trwa merge, rebase lub podobna operacja".into(),
-        Hold::LockedWorktree => "worktree jest zablokowany w git".into(),
-        Hold::TrackedByGit => "te pliki są częścią repozytorium".into(),
+        Hold::InUse { by } => say!("in use now by {}", "teraz używa tego: {}", by.join(", ")),
+        Hold::UnsavedChanges { files } => say!(
+            "unsaved changes in git, files: {files}",
+            "niezapisane zmiany w git, plików: {files}"
+        ),
+        Hold::CommitsOnlyHere => say!(
+            "has commits that exist nowhere else",
+            "ma commity, których nie ma nigdzie indziej"
+        ),
+        Hold::GitOperationInProgress => say!(
+            "a merge, rebase or similar is in progress",
+            "trwa merge, rebase lub podobna operacja"
+        ),
+        Hold::LockedWorktree => say!(
+            "the worktree is locked in git",
+            "worktree jest zablokowany w git"
+        ),
+        Hold::TrackedByGit => say!(
+            "these files are part of the repository",
+            "te pliki są częścią repozytorium"
+        ),
         Hold::BelongsToProgram { program } => {
-            format!("należy do programu {program}; porządki rób w nim")
+            say!(
+                "belongs to {program}; clean it up there",
+                "należy do programu {program}; porządki rób w nim"
+            )
         }
-        Hold::UsedLately { days: 0 } => "używane dzisiaj".into(),
-        Hold::UsedLately { days } => format!("używane niedawno, dni temu: {days}"),
-        Hold::PartOfSystem => "część systemu".into(),
-        Hold::ManySmallPieces => "wiele drobnych plików".into(),
+        Hold::UsedLately { days: 0 } => say!("used today", "używane dzisiaj"),
+        Hold::UsedLately { days } => say!(
+            "used recently, days ago: {days}",
+            "używane niedawno, dni temu: {days}"
+        ),
+        Hold::PartOfSystem => say!("part of the system", "część systemu"),
+        Hold::ManySmallPieces => say!("many small files", "wiele drobnych plików"),
     }
 }
 
 fn doubt(doubt: &Doubt) -> String {
     match doubt {
-        Doubt::CannotBeRestored => "po usunięciu nie wróci".into(),
-        Doubt::UsageNotChecked => "nie udało się sprawdzić, czy coś tego używa".into(),
-        Doubt::NotFullyRead => "części plików nie dało się odczytać".into(),
-        Doubt::ChangedRecently { days: 0 } => "zmieniane w ciągu ostatniej doby".into(),
-        Doubt::ChangedRecently { days } => format!("ostatnia zmiana, dni temu: {days}"),
-        Doubt::GitCheckFailed => "git nie odpowiedział poprawnie".into(),
+        Doubt::CannotBeRestored => say!(
+            "cannot be brought back once removed",
+            "po usunięciu nie wróci"
+        ),
+        Doubt::UsageNotChecked => say!(
+            "could not check whether something uses it",
+            "nie udało się sprawdzić, czy coś tego używa"
+        ),
+        Doubt::NotFullyRead => say!(
+            "some files could not be read",
+            "części plików nie dało się odczytać"
+        ),
+        Doubt::ChangedRecently { days: 0 } => say!(
+            "changed in the last 24 hours",
+            "zmieniane w ciągu ostatniej doby"
+        ),
+        Doubt::ChangedRecently { days } => say!(
+            "last changed, days ago: {days}",
+            "ostatnia zmiana, dni temu: {days}"
+        ),
+        Doubt::GitCheckFailed => say!(
+            "git did not answer properly",
+            "git nie odpowiedział poprawnie"
+        ),
         Doubt::GitIgnoresChanges { files } => {
-            format!("git ma wyłączone śledzenie zmian, plików: {files}")
+            say!(
+                "git was told to ignore changes, files: {files}",
+                "git ma wyłączone śledzenie zmian, plików: {files}"
+            )
         }
         Doubt::CommitsOnlyInLocalBranch => {
-            "commity są tylko w lokalnej gałęzi, bez kopii na serwerze".into()
+            say!(
+                "the commits are only in a local branch, not on a server",
+                "commity są tylko w lokalnej gałęzi, bez kopii na serwerze"
+            )
         }
-        Doubt::HasSubmodules => "ma submoduły, których nie sprawdzam".into(),
-        Doubt::OwnerNotFound => "nie widzę programu, który to założył".into(),
-        Doubt::MayBelongToProgram { program } => format!("może należeć do {program}"),
+        Doubt::HasSubmodules => say!(
+            "has submodules, which are not checked",
+            "ma submoduły, których nie sprawdzam"
+        ),
+        Doubt::OwnerNotFound => say!(
+            "no program found that made it",
+            "nie widzę programu, który to założył"
+        ),
+        Doubt::MayBelongToProgram { program } => {
+            say!("may belong to {program}", "może należeć do {program}")
+        }
         Doubt::MayBelongToProject { path } => {
-            format!("może to dane Twojego projektu {}", path.display())
+            say!(
+                "may be data of your project {}",
+                "może to dane Twojego projektu {}",
+                path.display()
+            )
         }
-        Doubt::HoldsRepository => "w środku są inne repozytoria lub worktrees".into(),
+        Doubt::HoldsRepository => say!(
+            "has other repositories or worktrees inside",
+            "w środku są inne repozytoria lub worktrees"
+        ),
         Doubt::MayHoldSecrets { files } => {
-            format!("może zawierać klucze lub loginy, plików: {files}")
+            say!(
+                "may hold keys or logins, files: {files}",
+                "może zawierać klucze lub loginy, plików: {files}"
+            )
         }
-        Doubt::NotUsedFor { days } => format!("nieużywane od dni: {days}"),
-        Doubt::NoSignOfUse => "nie widzę śladów używania".into(),
-        Doubt::CreatedAgo { days } => format!("utworzone, dni temu: {days}"),
+        Doubt::NotUsedFor { days } => {
+            say!("not used for days: {days}", "nieużywane od dni: {days}")
+        }
+        Doubt::NoSignOfUse => say!("no sign of use", "nie widzę śladów używania"),
+        Doubt::CreatedAgo { days } => {
+            say!("created, days ago: {days}", "utworzone, dni temu: {days}")
+        }
         Doubt::UsedByStopped { containers } => {
-            format!(
+            say!(
+                "needed by the stopped container {}",
                 "potrzebuje go zatrzymany kontener: {}",
                 containers.join(", ")
             )
         }
-        Doubt::LooksLikeDatabase { engine } => format!("wygląda na bazę danych {engine}"),
-        Doubt::LeftByProject { project } => format!("z projektu {project}"),
-        Doubt::Unnamed => "Docker nazwał go sam, zwykle dla dawno usuniętego kontenera".into(),
-        Doubt::Costly { reason } => reason.clone(),
+        Doubt::LooksLikeDatabase { engine } => say!(
+            "looks like a {engine} database",
+            "wygląda na bazę danych {engine}"
+        ),
+        Doubt::LeftByProject { project } => {
+            say!("from the project {project}", "z projektu {project}")
+        }
+        Doubt::Unnamed => say!(
+            "named by Docker, usually for a container that is long gone",
+            "Docker nazwał go sam, zwykle dla dawno usuniętego kontenera"
+        ),
+        Doubt::Costly { reason } => rule_text(reason).into_owned(),
     }
 }
 
@@ -226,7 +365,11 @@ pub(crate) fn size(bytes: u64) -> String {
         _ => (bytes as f64 / 1e9, "GB"),
     };
     let digits = usize::from(unit == "GB");
-    format!("{value:.digits$} {unit}").replace('.', ",")
+    let text = format!("{value:.digits$} {unit}");
+    match language() {
+        Language::En => text,
+        Language::Pl => text.replace('.', ","),
+    }
 }
 
 #[cfg(test)]
@@ -234,9 +377,9 @@ mod tests {
     use super::size;
 
     #[test]
-    fn sizes_use_decimal_units_and_a_comma() {
+    fn sizes_use_decimal_units() {
         assert_eq!(size(999_999), "999 kB");
         assert_eq!(size(232_400_000), "232 MB");
-        assert_eq!(size(21_540_000_000), "21,5 GB");
+        assert_eq!(size(21_540_000_000), "21.5 GB");
     }
 }

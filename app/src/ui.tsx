@@ -13,6 +13,43 @@ export function Button({ variant, className = "", ...props }: ButtonProps) {
   return <button type="button" className={`${BUTTON[variant]} ${className}`} {...props} />;
 }
 
+/** The app icon without the empty margin that systems want around it. */
+export function Logo() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="26"
+      height="26"
+      viewBox="100 100 824 824"
+      className="pointer-events-none flex-none"
+    >
+      <defs>
+        <linearGradient id="logo" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#4A7BFF" />
+          <stop offset="1" stopColor="#1D45D0" />
+        </linearGradient>
+      </defs>
+      <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#logo)" />
+      <path
+        d="M674.8 544.3L796.8 555.0A288 288 0 1 1 469.0 227.2L479.7 349.2A166 166 0 1 0 674.8 544.3Z"
+        fill="#FFFFFF"
+        stroke="#FFFFFF"
+        strokeWidth="36"
+        strokeLinejoin="round"
+      />
+      <g opacity=".3">
+        <path
+          d="M544.3 349.2L555.0 227.2A288 288 0 0 1 796.8 469.0L674.8 479.7A166 166 0 0 0 544.3 349.2Z"
+          fill="#FFFFFF"
+          stroke="#FFFFFF"
+          strokeWidth="36"
+          strokeLinejoin="round"
+        />
+      </g>
+    </svg>
+  );
+}
+
 export function Title({ children }: { children: ReactNode }) {
   return (
     <h1 className="text-[28px] leading-[1.1] lg:text-[36px] font-medium tracking-[-0.035em] text-balance">
