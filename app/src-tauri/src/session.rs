@@ -8,7 +8,7 @@ use std::{
         atomic::{AtomicBool, AtomicU32, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use freespace_clean::{Bin, Cleaner, Recovered, Refusal, Removed, Stage, can_discard, settle};
@@ -35,6 +35,8 @@ pub(crate) struct Session {
     last: Mutex<Option<Scan>>,
     scans: AtomicU32,
     stop: AtomicBool,
+    /// An item may be half way to being removed.
+    removing: AtomicBool,
 }
 
 struct Scan {
@@ -201,6 +203,7 @@ impl Session {
             last: Mutex::new(None),
             scans: AtomicU32::new(0),
             stop: AtomicBool::new(false),
+            removing: AtomicBool::new(false),
         }
     }
 
@@ -214,6 +217,22 @@ impl Session {
 
     pub(crate) fn stop(&self) {
         self.stop.store(true, Ordering::Relaxed);
+    }
+
+    /// Called when the program is about to end: lets the item in progress finish and leaves
+    /// the rest alone. After `limit` the program may end anyway, because the next start
+    /// settles what was interrupted. Tells whether nothing is in progress any more.
+    pub(crate) fn wind_down(&self, limit: Duration) -> bool {
+        let start = Instant::now();
+        while self.removing.load(Ordering::Acquire) {
+            if start.elapsed() > limit {
+                return false;
+            }
+            // Repeated, because a removal that is just starting clears it.
+            self.stop();
+            thread::sleep(TICK);
+        }
+        true
     }
 
     pub(crate) fn path_of(&self, scan: u32, id: usize) -> Result<PathBuf, Failure> {
@@ -359,6 +378,8 @@ impl Session {
     ) -> Result<Summary, Failure> {
         let _work = self.begin()?;
         let (since, chosen) = self.chosen(choice)?;
+        self.removing.store(true, Ordering::Release);
+        let removing = Finally(&self.removing);
         self.stop.store(false, Ordering::Relaxed);
 
         let catalog = Catalog::built_in().map_err(Failure::other)?;
@@ -392,6 +413,8 @@ impl Session {
                 },
             );
         }
+        drop(cleaner);
+        drop(removing);
         thread::sleep(SETTLE);
         Ok(Summary {
             before,
@@ -421,6 +444,15 @@ impl Session {
             Err(std::sync::TryLockError::Poisoned(e)) => Ok(e.into_inner()),
             Err(std::sync::TryLockError::WouldBlock) => Err(Failure::Busy),
         }
+    }
+}
+
+/// Clears the flag on every way out, also after an error or a panic.
+struct Finally<'a>(&'a AtomicBool);
+
+impl Drop for Finally<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
     }
 }
 
@@ -476,6 +508,38 @@ mod tests {
             .map(|e| e["event"].as_str().unwrap())
             .collect();
         assert_eq!(names, ["started", "removed", "started", "refused"]);
+    }
+
+    #[test]
+    fn quitting_finishes_the_item_in_progress_and_leaves_the_rest() {
+        let (home, session) = session();
+        let result = session.scan(&|_| {}).unwrap();
+        let choice = Choice {
+            scan: result.scan,
+            ids: vec![
+                id_of(&result, "npm packages"),
+                id_of(&result, "Bun packages"),
+            ],
+        };
+        let (started, wait) = std::sync::mpsc::channel();
+        let session = &session;
+        thread::scope(|scope| {
+            scope.spawn(move || {
+                session.clean(&choice, &|e| {
+                    if matches!(e, CleanEvent::Started { .. }) {
+                        started.send(()).unwrap();
+                        // Long enough for the quit to come while this item is being removed.
+                        thread::sleep(TICK * 3);
+                    }
+                })
+            });
+            wait.recv().unwrap();
+            assert!(session.wind_down(Duration::from_secs(60)));
+            assert!(!home.path().join(".npm/_cacache").exists());
+            assert!(home.path().join(".bun/install/cache/blob").exists());
+        });
+        // Nothing runs, so there is nothing to wait for.
+        assert!(session.wind_down(Duration::ZERO));
     }
 
     #[test]

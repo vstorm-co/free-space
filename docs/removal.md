@@ -22,7 +22,7 @@ For each item, in this order:
 
 Until the last step, any problem puts the folder back where it was. You can stop at any time; the current item is finished or put back.
 
-If the computer turns off in the middle, the journal says how far it got, and the next removal first undoes or finishes the interrupted one.
+If you quit during a removal, the item in progress is finished and the rest stays. If the computer turns off in the middle, the journal says how far it got, and the next removal first undoes or finishes the interrupted one.
 
 ## Saved files and history
 
