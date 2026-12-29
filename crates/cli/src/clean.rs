@@ -269,6 +269,14 @@ fn report_recovered(item: &Recovered) {
                 name
             )
         ),
+        Ok(Stage::Trashed) => println!(
+            "{}",
+            say!(
+                "Interrupted removal: {} is in the Trash.",
+                "Przerwane usuwanie: {} jest w Koszu.",
+                name
+            )
+        ),
         Ok(_) => println!(
             "{}",
             say!(
@@ -296,7 +304,7 @@ pub(crate) fn print_history(home: &Path) -> io::Result<()> {
     let removed = records
         .iter()
         .rev()
-        .filter(|r| matches!(r.stage, Stage::Done | Stage::Deleting));
+        .filter(|r| matches!(r.stage, Stage::Done | Stage::Trashed | Stage::Deleting));
     let mut empty = true;
     for record in removed {
         empty = false;
@@ -319,6 +327,14 @@ pub(crate) fn print_history(home: &Path) -> io::Result<()> {
                     "niedokończone, dokończy je `freespace clean`"
                 )
             )?;
+        }
+        if record.stage == Stage::Trashed {
+            let note = say!(
+                "moved to the Trash; put it back from there",
+                "w Koszu; stamtąd można przywrócić"
+            );
+            writeln!(out, "            {note}")?;
+            continue;
         }
         let back = match (&entry.worktree, &entry.path, &entry.restore) {
             (Some(origin), Some(path), _) => {

@@ -1,19 +1,26 @@
 import { certain, type Group, total } from "../core/groups";
 import { useText } from "../core/i18n";
 import type { Item } from "../core/schema";
-import { chosen, type Fate, type State } from "../core/state";
-import { Button, Panel, Step, Title } from "../ui";
+import { type Choice, chosen, type Fate, picked, type State } from "../core/state";
+import { ItemIcon } from "../icons";
+import { Button, Panel, Step, Tick, Title } from "../ui";
+import { DeckView } from "./Deck";
 import { List } from "./List";
+import { useIcons } from "./useIcons";
 
 export type Handlers = {
   scan: () => void;
   ask: () => void;
   back: () => void;
+  sort: () => void;
+  swipe: (choice: Choice) => void;
+  undo: () => void;
   clean: () => void;
   stop: () => void;
   select: (ids: number[], on: boolean) => void;
   reveal: (id: number) => void;
   revealKept: () => void;
+  openTrash: () => void;
   openAccess: () => void;
   icons: (ids: number[]) => Promise<Record<string, string>>;
   open: (key: string | null) => void;
@@ -64,6 +71,7 @@ export function Side({ state, openGroup, on }: Props) {
             onHover={on.hover}
             onSelect={on.select}
             onReveal={on.reveal}
+            onSort={on.sort}
             loadIcons={on.icons}
           />
           <Button
@@ -77,8 +85,21 @@ export function Side({ state, openGroup, on }: Props) {
         </Panel>
       );
     }
+    case "sort":
+      return (
+        <DeckView
+          deck={state.results.deck}
+          items={state.results.data.items}
+          home={state.results.data.home}
+          on={on}
+        />
+      );
     case "confirm":
-      return <Confirm items={chosen(state.results)} on={on} />;
+      return state.results.sorting ? (
+        <ConfirmTrash items={chosen(state.results)} on={on} />
+      ) : (
+        <Confirm items={chosen(state.results)} on={on} />
+      );
     case "clean": {
       const current = state.results.data.items.find(
         (i) => state.fates.get(i.id)?.is === "removing",
@@ -86,18 +107,26 @@ export function Side({ state, openGroup, on }: Props) {
       return (
         <Panel>
           <div>
-            <Title>{state.stopping ? words.clean.stopping : words.clean.title}</Title>
+            <Title>
+              {state.stopping
+                ? words.clean.stopping
+                : state.results.sorting
+                  ? words.clean.trashing
+                  : words.clean.title}
+            </Title>
             <p className="text-grey mt-2.5 min-h-6 text-base">
               {state.stopping
                 ? words.clean.finishing
                 : current
-                  ? words.clean.current(name(current))
+                  ? state.results.sorting
+                    ? words.clean.moving(name(current))
+                    : words.clean.current(name(current))
                   : words.clean.comparing}
             </p>
           </div>
           <CleanSteps
             groups={state.results.groups}
-            selected={state.results.selected}
+            selected={picked(state.results)}
             fates={state.fates}
           />
           <Button
@@ -180,6 +209,38 @@ function Confirm({ items, on }: { items: Item[]; on: Handlers }) {
   );
 }
 
+function ConfirmTrash({ items, on }: { items: Item[]; on: Handlers }) {
+  const { words, size, name } = useText();
+  const say = words.confirmTrash;
+  const icons = useIcons(items, true, on.icons);
+  return (
+    <Panel>
+      <div>
+        <Title>{say.title(items.length)}</Title>
+        <p className="text-grey mt-2 text-base">{say.text(size(total(items)))}</p>
+      </div>
+      <ul className="border-line max-h-[38vh] overflow-y-auto rounded-2xl border px-4 py-1.5 text-base">
+        {items.map((item) => (
+          <li key={item.id} className="flex items-center gap-3 py-1.5">
+            <ItemIcon item={item} src={icons[item.id]} className="size-9" />
+            <span className="min-w-0 flex-1 break-words">{name(item)}</span>
+            <span className="whitespace-nowrap">{size(item.allocated)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="text-grey text-base">{say.again}</p>
+      <div className="flex flex-wrap gap-2.5">
+        <Button variant="primary" className="flex-1" onClick={on.clean}>
+          {say.go}
+        </Button>
+        <Button variant="secondary" onClick={on.back}>
+          {words.confirm.back}
+        </Button>
+      </div>
+    </Panel>
+  );
+}
+
 type CleanProps = {
   groups: Group[];
   selected: ReadonlySet<number>;
@@ -221,6 +282,10 @@ function Done({ state, on }: { state: Extract<State, { view: "done" }>; on: Hand
   const gained = summary.after.free - summary.before.free;
   const all = [...fates.entries()];
   const removed = all.filter(([, f]) => f.is === "removed");
+  const { sorting } = results;
+  const trashed = total(
+    results.data.items.filter((item) => removed.some(([id]) => id === item.id)),
+  );
   const kept = all.some(([, f]) => f.is === "removed" && f.kept);
   const unfinished = all.some(([, f]) => f.is === "removed" && f.unfinished);
   const refusals = all.flatMap(([id, f]) => {
@@ -229,6 +294,7 @@ function Done({ state, on }: { state: Extract<State, { view: "done" }>; on: Hand
   });
   return (
     <Panel>
+      {removed.length > 0 && <Tick />}
       <h1 className="text-[50px] leading-[1.05] font-medium tracking-[-0.045em]">
         {removed.length === 0
           ? words.done.nothing
@@ -236,14 +302,17 @@ function Done({ state, on }: { state: Extract<State, { view: "done" }>; on: Hand
             ? words.done.stopped
             : words.done.title}
         {/* Other programs write to the disk too, so a tiny or negative change says nothing. */}
-        {removed.length > 0 && gained > 5e7 && (
+        {removed.length > 0 && !sorting && gained > 5e7 && (
           <>
             <br />
             {words.done.gained(size(gained))}
           </>
         )}
       </h1>
-      {removed.length > 0 && (
+      {removed.length > 0 && sorting && (
+        <p className="text-grey text-lg">{words.done.trashed(removed.length, size(trashed))}</p>
+      )}
+      {removed.length > 0 && !sorting && (
         <p className="text-grey text-lg">
           {words.done.removed(removed.length, `${gigabytes(summary.after.free)}\u00a0GB`)}
           {unfinished && ` ${words.done.unfinished}`}
@@ -265,6 +334,11 @@ function Done({ state, on }: { state: Extract<State, { view: "done" }>; on: Hand
         <Button variant="primary" onClick={on.scan}>
           {words.scanAgain}
         </Button>
+        {sorting && removed.length > 0 && (
+          <Button variant="secondary" onClick={on.openTrash}>
+            {words.done.openTrash}
+          </Button>
+        )}
         {kept && (
           <Button variant="secondary" onClick={on.revealKept}>
             {words.done.showKept}

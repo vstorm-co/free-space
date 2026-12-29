@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 
-use freespace_clean::{Cleaner, Recovered, Refusal, Stage, settle};
+use freespace_clean::{Bin, Cleaner, Recovered, Refusal, Removed, Stage, can_discard, settle};
 use freespace_rules::{
     App, Candidate, Catalog, DeadWorktrees, DockerStatus, Kind, Machine, Phase, analyse_with,
     data_dir, scan_root,
@@ -20,6 +20,8 @@ use freespace_scan::{Progress, SkipReason, Space, scan_with, space};
 use freespace_verdict::Verdict;
 use serde::{Deserialize, Serialize};
 
+/// Moving to the Trash is written only for macOS.
+const HAS_TRASH: bool = cfg!(target_os = "macos");
 const TICK: Duration = Duration::from_millis(80);
 /// APFS gives space back shortly after a deletion returns.
 const SETTLE: Duration = Duration::from_millis(1200);
@@ -37,6 +39,8 @@ pub(crate) struct Session {
 
 struct Scan {
     number: u32,
+    /// When it began, in seconds since the Unix epoch.
+    since: i64,
     candidates: Vec<Candidate>,
     apps: Vec<App>,
 }
@@ -96,6 +100,8 @@ pub(crate) struct Item {
     pub id: usize,
     /// A single file, not a folder.
     pub file: bool,
+    /// The user may move it to the Trash.
+    pub trash: bool,
     #[serde(flatten)]
     pub candidate: Candidate,
 }
@@ -175,6 +181,16 @@ pub(crate) struct Summary {
     pub after: Space,
     pub stopped: bool,
 }
+
+/// What happens to one chosen item: the cleaner, the item, the time of the scan, the rules
+/// and fresh facts about the computer.
+type Act<'a> = &'a mut dyn FnMut(
+    &mut Cleaner,
+    &Candidate,
+    i64,
+    &Catalog,
+    &mut dyn FnMut() -> Machine,
+) -> Result<Removed, Refusal>;
 
 impl Session {
     pub(crate) fn new(home: PathBuf) -> Self {
@@ -273,6 +289,7 @@ impl Session {
         let number = self.scans.fetch_add(1, Ordering::Relaxed) + 1;
         *lock(&self.last) = Some(Scan {
             number,
+            since: machine.now,
             candidates: report.candidates.clone(),
             apps: machine.apps,
         });
@@ -288,6 +305,7 @@ impl Session {
                 .enumerate()
                 .map(|(id, candidate)| Item {
                     id,
+                    trash: HAS_TRASH && can_discard(&candidate),
                     file: candidate.kind == Kind::Personal
                         && candidate.path().is_some_and(Path::is_file),
                     candidate,
@@ -304,13 +322,43 @@ impl Session {
         })
     }
 
+    /// Deletes safe items for good.
     pub(crate) fn clean(
         &self,
         choice: &Choice,
         send: &dyn Fn(CleanEvent),
     ) -> Result<Summary, Failure> {
+        self.each(
+            choice,
+            send,
+            &mut |cleaner, candidate, _, catalog, facts| cleaner.remove(candidate, catalog, facts),
+        )
+    }
+
+    /// Moves items the user decided on to the Trash.
+    pub(crate) fn trash(
+        &self,
+        choice: &Choice,
+        bin: Bin<'_>,
+        send: &dyn Fn(CleanEvent),
+    ) -> Result<Summary, Failure> {
+        self.each(
+            choice,
+            send,
+            &mut |cleaner, candidate, since, catalog, facts| {
+                cleaner.discard(candidate, since, &facts(), catalog, bin)
+            },
+        )
+    }
+
+    fn each(
+        &self,
+        choice: &Choice,
+        send: &dyn Fn(CleanEvent),
+        act: Act<'_>,
+    ) -> Result<Summary, Failure> {
         let _work = self.begin()?;
-        let chosen = self.chosen(choice)?;
+        let (since, chosen) = self.chosen(choice)?;
         self.stop.store(false, Ordering::Relaxed);
 
         let catalog = Catalog::built_in().map_err(Failure::other)?;
@@ -329,18 +377,20 @@ impl Session {
                 break;
             }
             send(CleanEvent::Started { id });
-            send(match cleaner.remove(&candidate, &catalog, &mut facts) {
-                Ok(removed) => CleanEvent::Removed {
-                    id,
-                    kept: removed.kept.is_some(),
-                    unfinished: removed.unfinished.is_some(),
-                    free: space(&self.home).ok().map(|s| s.free),
+            send(
+                match act(&mut cleaner, &candidate, since, &catalog, &mut facts) {
+                    Ok(removed) => CleanEvent::Removed {
+                        id,
+                        kept: removed.kept.is_some(),
+                        unfinished: removed.unfinished.is_some(),
+                        free: space(&self.home).ok().map(|s| s.free),
+                    },
+                    Err(refusal) => CleanEvent::Refused {
+                        id,
+                        reason: refusal.into(),
+                    },
                 },
-                Err(refusal) => CleanEvent::Refused {
-                    id,
-                    reason: refusal.into(),
-                },
-            });
+            );
         }
         thread::sleep(SETTLE);
         Ok(Summary {
@@ -350,7 +400,7 @@ impl Session {
         })
     }
 
-    fn chosen(&self, choice: &Choice) -> Result<Vec<(usize, Candidate)>, Failure> {
+    fn chosen(&self, choice: &Choice) -> Result<(i64, Vec<(usize, Candidate)>), Failure> {
         let last = lock(&self.last);
         let scan = last
             .as_ref()
@@ -361,6 +411,7 @@ impl Session {
             .iter()
             .map(|id| Some((*id, scan.candidates.get(*id)?.clone())))
             .collect::<Option<_>>()
+            .map(|chosen| (scan.since, chosen))
             .ok_or(Failure::Outdated)
     }
 
@@ -458,6 +509,29 @@ mod tests {
         };
         let found = session.apps_of(&choice).unwrap();
         assert_eq!(found, [(0, app.clone()), (1, app)]);
+    }
+
+    #[test]
+    fn a_question_can_go_to_the_trash_and_a_safe_item_cannot() {
+        let (home, session) = session();
+        let result = session.scan(&|_| {}).unwrap();
+        let ghost = id_of(&result, ".ghost");
+        let npm = id_of(&result, "npm packages");
+        assert!(result.items[ghost].trash && !result.items[npm].trash);
+        let bin = home.path().join("bin");
+        let choice = Choice {
+            scan: result.scan,
+            ids: vec![ghost, npm],
+        };
+        let events = RefCell::new(vec![]);
+        session
+            .trash(&choice, &mut |path| fs::rename(path, &bin), &|e| {
+                events.borrow_mut().push(serde_json::to_value(e).unwrap());
+            })
+            .unwrap();
+        assert!(bin.join("blob").exists() && !home.path().join(".ghost").exists());
+        assert!(home.path().join(".npm/_cacache/blob").exists());
+        assert_eq!(events.into_inner()[3]["reason"]["code"], "unexpected_place");
     }
 
     #[test]

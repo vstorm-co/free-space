@@ -45,6 +45,7 @@ const ROWS: Row[] = [
 function item([name, gb, certain, kind, topic, verdict]: Row, id: number): Item {
   const base = {
     id,
+    trash: verdict === "decide" && kind !== "docker" && topic !== "photos",
     file: kind === "personal" && name.includes("."),
     kind,
     topic,
@@ -163,6 +164,18 @@ export function demoApi(pace = 1): Api {
       }
       return { before: { total: TOTAL, free: FREE }, after: { total: TOTAL, free }, stopped };
     },
+    trash: async (_scan, ids, onEvent) => {
+      stopped = false;
+      const space = { total: TOTAL, free: FREE };
+      for (const id of ids) {
+        if (stopped) break;
+        onEvent({ event: "started", id });
+        await wait(700 * pace);
+        onEvent({ event: "removed", id, kept: false, unfinished: false, free: FREE });
+      }
+      return { before: space, after: space, stopped };
+    },
+    openTrash: async () => {},
     stop: async () => {
       stopped = true;
     },

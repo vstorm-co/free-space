@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { Group } from "../core/groups";
 import { useText } from "../core/i18n";
 import type { Item } from "../core/schema";
 import { GROUP_SHAPE, Icon, shapeOf } from "../icons";
 import { Button, Check } from "../ui";
+import { useIcons } from "./useIcons";
 
 const SECTIONS = ["safe", "decide", "keep"] as const satisfies Item["verdict"][];
 
@@ -18,20 +19,26 @@ type Props = {
   onHover: (key: string | null) => void;
   onSelect: (ids: number[], on: boolean) => void;
   onReveal: (id: number) => void;
+  /** Starts going through the questions one by one. */
+  onSort: () => void;
   loadIcons: (ids: number[]) => Promise<Record<string, string>>;
 };
 
-export function List({ groups, notes, onAccess, ...rest }: Props) {
+export function List({ groups, notes, onAccess, onSort, ...rest }: Props) {
   const say = useText().words.list;
   return (
     <div data-list className="fade-end -mx-3.5 min-h-0 flex-1 overflow-y-auto pb-6">
       {onAccess && (
-        <div className="bg-soft mx-3.5 mb-2 flex items-center gap-4 rounded-2xl py-3 pr-3 pl-5">
-          <p className="min-w-0 flex-1 text-sm">
-            <strong className="block text-base font-medium">{say.accessTitle}</strong>
-            <span className="text-grey">{say.accessText}</span>
+        <div className="bg-soft mx-3.5 mb-1 flex items-center gap-3 rounded-2xl py-2 pr-1.5 pl-4">
+          <p className="min-w-0 flex-1 text-[13px]">
+            <strong className="block text-sm font-medium">{say.accessTitle}</strong>
+            <span className="text-grey tall:inline hidden">{say.accessText}</span>
           </p>
-          <Button variant="quiet" className="text-ink hover:bg-line" onClick={onAccess}>
+          <Button
+            variant="quiet"
+            className="text-ink hover:bg-line whitespace-nowrap"
+            onClick={onAccess}
+          >
             {say.accessButton}
           </Button>
         </div>
@@ -41,7 +48,19 @@ export function List({ groups, notes, onAccess, ...rest }: Props) {
         if (rows.length === 0) return null;
         return (
           <section key={verdict} aria-label={say[verdict]}>
-            <h2 className="text-grey px-3.5 pt-3 pb-1 text-sm font-medium">{say[verdict]}</h2>
+            <div className="flex min-h-9 items-center justify-between mt-2 pr-3.5">
+              <h2 className="text-grey px-3.5 text-sm font-medium">{say[verdict]}</h2>
+              {rows.some((g) => g.items.some((item) => item.trash)) && (
+                <button
+                  type="button"
+                  className="text-accent hover:bg-soft -mr-3 flex min-h-9 items-center gap-2 rounded-xl px-3 text-sm font-medium"
+                  onClick={onSort}
+                >
+                  <Icon shape="cards" className="stroke-current" />
+                  {say.sort}
+                </button>
+              )}
+            </div>
             {rows.map((g) => (
               <GroupRow key={g.key} group={g} {...rest} />
             ))}
@@ -62,7 +81,7 @@ export function List({ groups, notes, onAccess, ...rest }: Props) {
 /** The same as `duration-350` below. */
 const UNFOLD_MS = 360;
 
-type RowProps = Omit<Props, "groups" | "notes" | "onAccess"> & { group: Group };
+type RowProps = Omit<Props, "groups" | "notes" | "onAccess" | "onSort"> & { group: Group };
 
 function GroupRow({
   group,
@@ -169,30 +188,6 @@ function GroupRow({
       </div>
     </div>
   );
-}
-
-const HAS_APP: Item["kind"][] = ["program", "app_data"];
-const NO_ICONS: Record<string, string> = {};
-
-/** Asks for icons when the group opens for the first time. */
-function useIcons(items: Item[], wanted: boolean, load: Props["loadIcons"]) {
-  const [found, setFound] = useState<{ items: Item[]; icons: Record<string, string> }>();
-  const icons = found?.items === items ? found.icons : undefined;
-  useEffect(() => {
-    if (!wanted || icons) return;
-    const ids = items.filter((i) => HAS_APP.includes(i.kind)).map((i) => i.id);
-    if (ids.length === 0) return;
-    let current = true;
-    const show = (icons: Record<string, string>) => {
-      if (current) setFound({ items, icons });
-    };
-    // Drawn icons stay in place, so a failure needs no message.
-    load(ids).then(show, () => show(NO_ICONS));
-    return () => {
-      current = false;
-    };
-  }, [items, wanted, icons, load]);
-  return icons ?? NO_ICONS;
 }
 
 type ItemProps = Pick<Props, "onSelect" | "onReveal"> & {

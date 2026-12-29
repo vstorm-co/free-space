@@ -6,10 +6,24 @@ export type Fate =
   | { is: "removed"; kept: boolean; unfinished: boolean }
   | { is: "refused"; reason: Reason };
 
+/** What to do with one card. */
+export type Choice = "trash" | "keep";
+
+/** Questions shown one by one. The first `choices.length` of them have an answer. */
+export type Deck = { queue: readonly number[]; choices: readonly Choice[] };
+
+export function forTrash(deck: Deck): ReadonlySet<number> {
+  return new Set(deck.queue.filter((_, i) => deck.choices[i] === "trash"));
+}
+
 export type Results = {
   data: ScanResult;
   groups: Group[];
   selected: ReadonlySet<number>;
+  deck: Deck;
+  /** True from the first card to the end: the next step moves the picked cards to the
+   * Trash, instead of deleting what is selected in the list. */
+  sorting: boolean;
 };
 
 export type State =
@@ -21,7 +35,7 @@ export type State =
       bytes: number;
       step: "walking" | "checking" | "measuring";
     }
-  | { view: "ready" | "confirm"; results: Results }
+  | { view: "ready" | "sort" | "confirm"; results: Results }
   | {
       view: "clean";
       results: Results;
@@ -38,6 +52,9 @@ export type Action =
   | { do: "scan-event"; event: ScanEvent }
   | { do: "scanned"; data: ScanResult }
   | { do: "select"; ids: number[]; on: boolean }
+  | { do: "sort" }
+  | { do: "swipe"; choice: Choice }
+  | { do: "undo" }
   | { do: "ask" }
   | { do: "back" }
   | { do: "clean" }
@@ -61,9 +78,20 @@ export function diskOf(state: State): Space | null {
   }
 }
 
-export function chosen(results: Results) {
-  return results.data.items.filter((item) => results.selected.has(item.id));
+/** What the next step is about. */
+export function picked(results: Results): ReadonlySet<number> {
+  return results.sorting ? forTrash(results.deck) : results.selected;
 }
+
+export function chosen(results: Results) {
+  const ids = picked(results);
+  return results.data.items.filter((item) => ids.has(item.id));
+}
+
+const withResults = <S extends { results: Results }>(state: S, change: Partial<Results>): S => ({
+  ...state,
+  results: { ...state.results, ...change },
+});
 
 /** Actions that do not fit the current view are late or repeated, so they change nothing. */
 export function reduce(state: State, action: Action): State {
@@ -88,6 +116,15 @@ export function reduce(state: State, action: Action): State {
           data,
           groups: group(data.items),
           selected: new Set(safe.map((item) => item.id)),
+          sorting: false,
+          deck: {
+            // The biggest first, because they matter most.
+            queue: data.items
+              .filter((item) => item.trash)
+              .sort((a, b) => b.allocated - a.allocated)
+              .map((item) => item.id),
+            choices: [],
+          },
         },
       };
     }
@@ -102,11 +139,33 @@ export function reduce(state: State, action: Action): State {
       return { ...state, results: { ...state.results, selected } };
     }
     case "ask":
-      return state.view === "ready" && state.results.selected.size > 0
+      return (state.view === "ready" || state.view === "sort") && picked(state.results).size > 0
         ? { ...state, view: "confirm" }
         : state;
     case "back":
-      return state.view === "confirm" ? { ...state, view: "ready" } : state;
+      if (state.view === "sort") {
+        // The answers stay, so the user can come back to the same card.
+        return withResults({ ...state, view: "ready" }, { sorting: false });
+      }
+      return state.view === "confirm"
+        ? { ...state, view: state.results.sorting ? "sort" : "ready" }
+        : state;
+    case "sort":
+      return state.view === "ready" && state.results.deck.queue.length > 0
+        ? withResults({ ...state, view: "sort" }, { sorting: true })
+        : state;
+    case "swipe": {
+      const { deck } = state.view === "sort" ? state.results : { deck: null };
+      if (state.view !== "sort" || !deck || deck.choices.length >= deck.queue.length) return state;
+      return withResults(state, {
+        deck: { ...deck, choices: [...deck.choices, action.choice] },
+      });
+    }
+    case "undo": {
+      if (state.view !== "sort") return state;
+      const { deck } = state.results;
+      return withResults(state, { deck: { ...deck, choices: deck.choices.slice(0, -1) } });
+    }
     case "clean":
       if (state.view !== "confirm") return state;
       return {

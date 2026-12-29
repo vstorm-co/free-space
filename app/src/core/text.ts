@@ -103,6 +103,7 @@ export function texts(words: Words, names: Readonly<Record<string, string>>) {
     const say = words.notes;
     const all = result.recovered.map(({ name, stage }) => {
       const shown = translate(name) ?? name;
+      if (stage === "trashed") return say.trashed(shown);
       if (stage === "put_back") return say.putBack(shown);
       return stage === "done" ? say.done(shown) : say.waiting(shown);
     });

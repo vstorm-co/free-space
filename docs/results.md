@@ -8,7 +8,23 @@ The window has one list with three parts. The ring shows the same groups, in pro
 | **You decide** | Something could not be proven. The reason is next to each item. |
 | **Stays** | In use, unsaved work, or part of a program or the system. |
 
-Click a group to see its items, and the arrow at the end of a row to show an item in Finder. Items under **You decide** cannot be removed from the window; it shows you where they are.
+Click a group to see its items, and the arrow at the end of a row to show an item in Finder. Items under **You decide** are never deleted, but you can move them to the Trash with [the cards](#one-by-one).
+
+## One by one
+
+Press **One by one** next to **You decide** to answer one question at a time, the biggest first.
+
+![A card pulled to the left, marked for the Trash](assets/cards.png){ .window }
+
+| Answer | Mouse | Keyboard |
+|---|---|---|
+| Trash | pull the card left | ++arrow-left++ |
+| Keep | pull the card right | ++arrow-right++ |
+| Undo | **Undo** | ++arrow-up++ or ++backspace++ |
+
+Nothing moves while you go through the cards. At the end you see the whole list and confirm it. You can go back to the list at any time and return to the same card.
+
+There are no cards for Docker, program data, mail, messages, the trash and the photo library: tidy those up in the program they belong to. The cards work on macOS.
 
 ## Why the button promises less than the size
 

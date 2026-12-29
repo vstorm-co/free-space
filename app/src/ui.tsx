@@ -96,6 +96,24 @@ export function Check({ state }: CheckProps) {
   );
 }
 
+/** A tick that draws itself. */
+export function Tick() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 56 56" fill="none" className="size-14 flex-none">
+      <circle cx="28" cy="28" r="28" className="fill-accent" />
+      <path
+        d="M17.5 29l7.3 7.3 14-15.6"
+        strokeWidth="4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        pathLength="1"
+        strokeDasharray="1"
+        className="animate-draw stroke-on-accent"
+      />
+    </svg>
+  );
+}
+
 type StepProps = {
   name: string;
   detail: string;

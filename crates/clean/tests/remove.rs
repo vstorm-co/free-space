@@ -430,3 +430,117 @@ fn a_line_cut_by_a_crash_does_not_spoil_the_journal() {
         .collect();
     assert_eq!(stages, [Stage::Done, Stage::Done]);
 }
+
+/// Newer than anything a test writes.
+const LATER: i64 = i64::MAX;
+
+fn discard(
+    home: &Home,
+    candidate: &Candidate,
+    since: i64,
+    machine: &Machine,
+) -> Result<freespace_clean::Removed, Refusal> {
+    let bin = home.at("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let (mut cleaner, _) = Cleaner::open(&home.path).unwrap();
+    cleaner.discard(
+        candidate,
+        since,
+        machine,
+        &Catalog::built_in().unwrap(),
+        &mut |path| fs::rename(path, bin.join(path.file_name().unwrap())),
+    )
+}
+
+fn with_leftover() -> (Home, Candidate) {
+    let home = Home::new();
+    home.write(".ghost/data", &"x".repeat(2_000_000));
+    let candidate = home.candidate(".ghost");
+    (home, candidate)
+}
+
+#[test]
+fn a_question_goes_to_the_trash_when_the_user_says_so() {
+    let (home, candidate) = with_leftover();
+    discard(&home, &candidate, LATER, &home.machine(&[])).unwrap();
+    assert!(home.at("bin/.ghost/data").exists() && !home.at(".ghost").exists());
+    assert_eq!(home.stage(), Stage::Trashed);
+}
+
+#[test]
+fn nothing_goes_to_the_trash_when_it_is_used_changed_or_unchecked() {
+    let (home, candidate) = with_leftover();
+    let open = home.at(".ghost/data");
+    let used = discard(&home, &candidate, LATER, &home.machine(&[&open]));
+    assert!(matches!(
+        used,
+        Err(Refusal::NoLongerSafe(Verdict::Keep { .. }))
+    ));
+    let unchecked = Machine {
+        open: None,
+        ..home.machine(&[])
+    };
+    let unchecked = discard(&home, &candidate, LATER, &unchecked);
+    assert!(matches!(
+        unchecked,
+        Err(Refusal::NoLongerSafe(Verdict::Decide { .. }))
+    ));
+    // Written after the scan the user looked at.
+    let changed = discard(&home, &candidate, 1, &home.machine(&[]));
+    assert!(matches!(changed, Err(Refusal::Gone)));
+    assert!(home.at(".ghost/data").exists());
+    assert!(history(&home.path).unwrap().is_empty());
+}
+
+#[test]
+fn work_that_appeared_in_a_worktree_keeps_it_out_of_the_trash() {
+    let home = Home::with_worktree();
+    let mut candidate = home.candidate(TASK);
+    candidate.verdict = Verdict::Decide { doubts: vec![] };
+    home.write("worktrees/task/main.py", "new work");
+    let result = discard(&home, &candidate, LATER, &home.machine(&[]));
+    assert!(matches!(
+        result,
+        Err(Refusal::NoLongerSafe(Verdict::Keep { .. }))
+    ));
+    assert!(home.at(TASK).exists());
+}
+
+#[test]
+fn safe_items_and_places_outside_home_are_not_for_the_trash() {
+    let home = Home::with_cache();
+    let safe = home.candidate(CACHE);
+    let (_other, mut outside) = with_leftover();
+    outside.name = "elsewhere".into();
+    for candidate in [safe, outside] {
+        let result = discard(&home, &candidate, LATER, &home.machine(&[]));
+        assert!(matches!(result, Err(Refusal::UnexpectedPlace)));
+        assert!(candidate.path().unwrap().exists());
+    }
+}
+
+#[test]
+fn a_failed_or_interrupted_move_to_the_trash_is_settled() {
+    let (home, candidate) = with_leftover();
+    let (mut cleaner, _) = Cleaner::open(&home.path).unwrap();
+    let result = cleaner.discard(
+        &candidate,
+        LATER,
+        &home.machine(&[]),
+        &Catalog::built_in().unwrap(),
+        &mut |_| Err(io::ErrorKind::PermissionDenied.into()),
+    );
+    assert!(matches!(result, Err(Refusal::Failed(_))));
+    assert!(home.at(".ghost/data").exists());
+    assert_eq!(home.stage(), Stage::PutBack);
+    drop(cleaner);
+
+    // The power went out after the move and before the journal heard of it.
+    discard(&home, &candidate, LATER, &home.machine(&[])).unwrap();
+    let path = data_dir(&home.path).join("history.jsonl");
+    let text = fs::read_to_string(&path).unwrap();
+    let cut = text.trim_end().rfind('\n').unwrap() + 1;
+    fs::write(&path, &text[..cut]).unwrap();
+    let (_, recovered) = Cleaner::open(&home.path).unwrap();
+    assert_eq!(*recovered[0].result.as_ref().unwrap(), Stage::Trashed);
+}

@@ -11,6 +11,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+freespace-scan.workspace = true
 dunce.workspace = true
 freespace-rules.workspace = true
 freespace-verdict.workspace = true
@@ -18,5 +19,4 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-freespace-scan.workspace = true
 tempfile.workspace = true

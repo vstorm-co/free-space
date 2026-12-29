@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { type Api, toFailure } from "./core/api";
-import { certain } from "./core/groups";
+import { certain, total } from "./core/groups";
 import { isLanguage, LANGUAGES, TextContext, useLanguage } from "./core/i18n";
-import { chosen, initial, reduce, type State } from "./core/state";
+import type { Item } from "./core/schema";
+import { type Choice, chosen, initial, picked, reduce, type State } from "./core/state";
 import type { Texts } from "./core/text";
 import { Ring, type RingModel, type Segment } from "./ring/Ring";
 import { useTheme } from "./theme";
@@ -26,15 +27,29 @@ export function App({ api }: { api: Api }) {
     api.disk().then((disk) => dispatch({ do: "disk", disk }), fail);
   }, [api, fail]);
 
-  const scan = state.view === "ready" ? state.results.data.scan : null;
+  const scan =
+    state.view === "ready" || state.view === "sort" || state.view === "confirm"
+      ? state.results.data.scan
+      : null;
   // Kept between renders, or each one would ask for the icons again.
   const icons = useCallback(
     async (ids: number[]) => (scan === null ? {} : api.icons(scan, ids)),
     [api, scan],
   );
 
+  // Kept between renders too: a card in flight waits for one of them.
+  const swipe = useCallback((choice: Choice) => dispatch({ do: "swipe", choice }), []);
+  const undo = useCallback(() => dispatch({ do: "undo" }), []);
+
   const on: Handlers = {
     icons,
+    swipe,
+    undo,
+    sort: () => {
+      setOpen(null);
+      setHover(null);
+      dispatch({ do: "sort" });
+    },
     scan: () => {
       setOpen(null);
       setHover(null);
@@ -51,13 +66,16 @@ export function App({ api }: { api: Api }) {
     back: () => dispatch({ do: "back" }),
     clean: () => {
       if (state.view !== "confirm") return;
-      const { data, groups, selected } = state.results;
+      const { data, groups, sorting } = state.results;
+      const selected = picked(state.results);
       // The same order as on screen.
       const ids = groups.flatMap((g) => g.items.map((i) => i.id)).filter((id) => selected.has(id));
       dispatch({ do: "clean" });
-      api
-        .clean(data.scan, ids, (event) => dispatch({ do: "clean-event", event }))
-        .then((summary) => dispatch({ do: "cleaned", summary }), fail);
+      const act = sorting ? api.trash : api.clean;
+      act(data.scan, ids, (event) => dispatch({ do: "clean-event", event })).then(
+        (summary) => dispatch({ do: "cleaned", summary }),
+        fail,
+      );
     },
     stop: () => {
       dispatch({ do: "stopping" });
@@ -65,10 +83,13 @@ export function App({ api }: { api: Api }) {
     },
     select: (ids, value) => dispatch({ do: "select", ids, on: value }),
     reveal: (id) => {
-      if (state.view === "ready") api.reveal(state.results.data.scan, id).catch(fail);
+      if (scan !== null) api.reveal(scan, id).catch(fail);
     },
     revealKept: () => {
       api.revealKept().catch(fail);
+    },
+    openTrash: () => {
+      api.openTrash().catch(fail);
     },
     openAccess: () => {
       api.openAccess().catch(fail);
@@ -93,7 +114,7 @@ export function App({ api }: { api: Api }) {
             <Logo />
             Free Space
           </span>
-          {(ready || state.view === "confirm") && (
+          {(ready || state.view === "sort" || state.view === "confirm") && (
             <Button variant="quiet" onClick={on.scan}>
               {words.scanAgain}
             </Button>
@@ -150,7 +171,7 @@ export function App({ api }: { api: Api }) {
               </div>
             </div>
           </div>
-          <div className="flex h-full max-h-190 min-h-0 w-full max-w-120 flex-col justify-center py-2">
+          <div className="flex h-full max-h-190 min-h-0 w-full max-w-120 flex-col justify-center pt-4 pb-2">
             <Side key={state.view} state={state} openGroup={open} on={on} />
           </div>
         </div>
@@ -162,11 +183,19 @@ export function App({ api }: { api: Api }) {
   );
 }
 
+/** Things in the Trash still take up space, so the number speaks about them, not about free space. */
+function trashCenter(items: Item[], { words, size }: Texts, moved = false) {
+  const sum = total(items);
+  const [value = "", unit = ""] = sum > 0 ? size(sum).split("\u00a0") : ["0", "GB"];
+  return { value, label: moved ? words.ring.inTrash(unit) : words.ring.trash(unit) };
+}
+
 function centerOf(
   state: State,
   focus: string | null,
-  { words, gigabytes, size }: Texts,
+  text: Texts,
 ): { value: string; label: string } {
+  const { words, gigabytes, size } = text;
   const say = words.ring;
   switch (state.view) {
     case "start":
@@ -177,8 +206,10 @@ function centerOf(
       };
     case "scan":
       return { value: gigabytes(state.bytes), label: say.seen };
-    case "ready":
-    case "confirm": {
+    case "sort":
+    case "confirm":
+    case "ready": {
+      if (state.results.sorting) return trashCenter(chosen(state.results), text);
       const group = state.results.groups.find((g) => g.key === focus);
       // The big number has the same unit as in the list.
       const [value = "", unit = ""] = size(
@@ -190,14 +221,27 @@ function centerOf(
       };
     }
     case "clean":
+      if (state.results.sorting) return trashCenter(chosen(state.results), text);
       return { value: gigabytes(state.free), label: say.free };
     case "done":
+      if (state.results.sorting) {
+        const moved = chosen(state.results).filter((i) => state.fates.get(i.id)?.is === "removed");
+        return trashCenter(moved, text, true);
+      }
       return { value: gigabytes(state.summary.after.free), label: say.free };
   }
 }
 
 function ringModel(state: State, focus: string | null): RingModel {
-  const base = { logo: false, progress: null, segments: [], focus, raised: false, merged: false };
+  const base = {
+    logo: false,
+    progress: null,
+    segments: [],
+    focus,
+    slice: null,
+    raised: false,
+    merged: false,
+  };
   switch (state.view) {
     case "start":
     case "failed":
@@ -210,10 +254,12 @@ function ringModel(state: State, focus: string | null): RingModel {
       return { ...base, progress: share };
     }
     case "ready":
+    case "sort":
     case "confirm":
     case "clean":
     case "done": {
-      const { groups, selected } = state.results;
+      const { groups, deck, sorting } = state.results;
+      const selected = picked(state.results);
       const fates = state.view === "clean" || state.view === "done" ? state.fates : null;
       const segments = groups.flatMap((g) =>
         g.items.map((item): Segment => {
@@ -224,11 +270,18 @@ function ringModel(state: State, focus: string | null): RingModel {
             size: item.allocated,
             verdict: item.verdict,
             selected: selected.has(item.id) && fate !== "refused",
-            gone: fate === "removed" ? 1 : fate === "removing" ? 0.6 : 0,
+            // The Trash still takes up the space.
+            gone: sorting ? 0 : fate === "removed" ? 1 : fate === "removing" ? 0.6 : 0,
           };
         }),
       );
-      return { ...base, segments, raised: state.view !== "done", merged: state.view === "done" };
+      return {
+        ...base,
+        segments,
+        slice: (state.view === "sort" ? deck.queue[deck.choices.length] : null) ?? null,
+        raised: state.view !== "done",
+        merged: state.view === "done" && !sorting,
+      };
     }
   }
 }
