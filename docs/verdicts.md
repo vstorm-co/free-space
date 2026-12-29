@@ -16,7 +16,7 @@ A folder is in use when a running program has a file open in it, works in it or 
 On Linux a folder is also in use when something is mounted in it or when it is mounted somewhere else. Usage stays unknown, and nothing is called safe, when:
 
 - a container runs as another user, which is usual with Docker: it may work on one of your folders,
-- one of your programs does not let anyone read what it has open; the login session, keepers of keys and the sandboxed parts of browsers are known exceptions,
+- one of your programs does not let anyone read what it has open; the login session, keepers of keys and the window manager are known exceptions,
 - the system hides processes (`hidepid`),
 - Free Space itself runs in a container, where programs outside are invisible.
 

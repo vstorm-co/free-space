@@ -6,13 +6,13 @@
 //!
 //! - processes of other users, as on macOS, unless they run in a container: those often
 //!   work on a folder of this user that was mounted into it,
-//! - helpers of the session that nobody may read and that do not work on files, and the
-//!   sandboxed children of a browser. See [`Process::is_harmless`].
+//! - helpers of the session that nobody may read and that do not work on the user's
+//!   folders, see [`GUARDED`].
 
 use std::{
     collections::{BTreeSet, HashMap},
     ffi::OsStr,
-    fs, io, iter,
+    fs, io,
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
         fs::MetadataExt,
@@ -89,7 +89,7 @@ pub(crate) fn open_paths() -> Option<Vec<OpenPath>> {
     }
 
     let mut views = HashMap::from([(own_view.clone(), View::new(mounts, "mount"))]);
-    let mut processes = HashMap::new();
+    let mut blind = false;
     for entry in fs::read_dir("/proc").ok()? {
         let entry = entry.ok()?;
         let name = entry.file_name();
@@ -100,7 +100,7 @@ pub(crate) fn open_paths() -> Option<Vec<OpenPath>> {
             continue;
         }
         let dir = entry.path();
-        let Some(mut process) = Process::read(&dir)? else {
+        let Some(process) = Process::read(&dir)? else {
             continue;
         };
         if collect(&dir, &process.name, &mut views).is_err() {
@@ -108,14 +108,9 @@ pub(crate) fn open_paths() -> Option<Vec<OpenPath>> {
             let Some(now) = Process::read(&dir)? else {
                 continue;
             };
-            process = now;
-            process.unread = true;
+            blind |= !now.is_harmless(user);
         }
-        processes.insert(id, process);
     }
-    let blind = processes
-        .values()
-        .any(|p| p.unread && !p.is_harmless(user, &processes));
     (!blind).then(|| on_this_side(&views, &own_view))?
 }
 
@@ -144,11 +139,9 @@ struct Process {
     name: String,
     /// Effective user.
     user: u32,
-    parent: u32,
     /// It has a process number of its own inside a container or a sandbox.
     contained: bool,
     serves_files: bool,
-    unread: bool,
 }
 
 impl Process {
@@ -182,27 +175,17 @@ impl Process {
         Some(Some(Self {
             name: field("Name")?.to_owned(),
             user: field("Uid")?.split_whitespace().nth(1)?.parse().ok()?,
-            parent: field("PPid")?.parse().ok()?,
             contained: field("NSpid")?.split_whitespace().count() > 1,
             serves_files: title.windows(13).any(|w| w == b"internal-sftp"),
-            unread: false,
         }))
     }
 
     /// Whether nothing is lost by not knowing what this process holds.
-    fn is_harmless(&self, user: u32, all: &HashMap<u32, Self>) -> bool {
+    fn is_harmless(&self, user: u32) -> bool {
         if self.user != user {
             return !self.contained;
         }
-        if GUARDED.contains(&self.name.as_str()) {
-            return !self.serves_files;
-        }
-        // Chromium, and every program built on it, locks its helpers in a sandbox where they
-        // cannot open files. The main process opens files for them, and that one was read.
-        iter::successors(all.get(&self.parent), |p| all.get(&p.parent))
-            .take(all.len())
-            .take_while(|p| p.name == self.name)
-            .any(|p| !p.unread)
+        GUARDED.contains(&self.name.as_str()) && !self.serves_files
     }
 }
 
@@ -344,19 +327,13 @@ fn unescape(text: &[u8]) -> PathBuf {
 mod tests {
     use super::*;
 
-    fn status(name: &str, user: u32, parent: u32, more: &str) -> String {
-        format!(
-            "Name:\t{name}\nState:\tS (sleeping)\nPPid:\t{parent}\n\
-             Uid:\t{user}\t{user}\t{user}\t{user}\n{more}Threads:\t1\n"
-        )
+    fn status(name: &str, user: u32, more: &str) -> String {
+        format!("Name:\t{name}\nUid:\t{user}\t{user}\t{user}\t{user}\n{more}Threads:\t1\n")
     }
 
-    fn process(name: &str, user: u32, parent: u32, unread: bool) -> Process {
-        let text = status(name, user, parent, "NSpid:\t7\nVmSize:\t9 kB\n");
-        Process {
-            unread,
-            ..Process::parse(&text, b"").unwrap().unwrap()
-        }
+    fn process(name: &str, user: u32) -> Process {
+        let text = status(name, user, "NSpid:\t7\nVmSize:\t9 kB\n");
+        Process::parse(&text, b"").unwrap().unwrap()
     }
 
     fn info(lines: &[&str]) -> Vec<Mount> {
@@ -365,7 +342,7 @@ mod tests {
 
     #[test]
     fn ended_processes_and_kernel_threads_hold_nothing() {
-        let zombie = status("node", 1000, 1, "NSpid:\t7\n");
+        let zombie = status("node", 1000, "NSpid:\t7\n");
         assert!(matches!(Process::parse(&zombie, b""), Some(None)));
         // Its other threads still work.
         let leader = zombie.replace("Threads:\t1", "Threads:\t4");
@@ -375,37 +352,20 @@ mod tests {
 
     #[test]
     fn an_unread_process_of_this_user_matters() {
-        let all = HashMap::from([(1, process("bash", 1000, 0, false))]);
-        assert!(!process("node", 1000, 1, true).is_harmless(1000, &all));
-        assert!(process("ssh-agent", 1000, 1, true).is_harmless(1000, &all));
-        let mut server = process("sshd", 1000, 1, true);
-        assert!(server.is_harmless(1000, &all));
+        assert!(!process("node", 1000).is_harmless(1000));
+        assert!(process("ssh-agent", 1000).is_harmless(1000));
+        let mut server = process("sshd", 1000);
+        assert!(server.is_harmless(1000));
         server.serves_files = true;
-        assert!(!server.is_harmless(1000, &all));
+        assert!(!server.is_harmless(1000));
     }
 
     #[test]
     fn processes_of_other_users_matter_only_in_containers() {
-        let all = HashMap::new();
-        let mut other = process("postgres", 999, 1, true);
-        assert!(other.is_harmless(1000, &all));
+        let mut other = process("postgres", 999);
+        assert!(other.is_harmless(1000));
         other.contained = true;
-        assert!(!other.is_harmless(1000, &all));
-    }
-
-    #[test]
-    fn sandboxed_helpers_are_covered_by_a_main_process_that_was_read() {
-        let mut all = HashMap::from([
-            (10, process("chrome", 1000, 1, false)),
-            (11, process("chrome", 1000, 10, true)),
-        ]);
-        let helper = process("chrome", 1000, 11, true);
-        assert!(helper.is_harmless(1000, &all));
-        all.insert(10, process("chrome", 1000, 1, true));
-        assert!(!helper.is_harmless(1000, &all));
-        // Numbers are reused, so a chain may be circular.
-        all.insert(10, process("chrome", 1000, 11, true));
-        assert!(!helper.is_harmless(1000, &all));
+        assert!(!other.is_harmless(1000));
     }
 
     #[test]

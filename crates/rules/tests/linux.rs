@@ -5,7 +5,6 @@
 
 use std::{
     fs::{self, File},
-    io::{BufRead, BufReader},
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -190,24 +189,5 @@ fn a_process_that_cannot_be_read_leaves_usage_unknown() {
     let running = Running::start(Command::new(closed).args(["-c", "read x"]));
     assert_eq!(home.usage(&home.cache()), Usage::NotChecked);
     drop(running);
-    assert_eq!(home.usage(&home.cache()), Usage::Idle);
-}
-
-#[test]
-fn a_sandboxed_helper_of_a_program_that_was_read_is_accepted() {
-    let home = Home::with_cache();
-    let main = home.shell("main/browser", 0o755);
-    let helper = home.shell("helper/browser", 0o111);
-    let mut running = Running::start(
-        Command::new(main)
-            .args(["-c", r#""$0" -c "echo ready; read x"; :"#])
-            .arg(helper)
-            .stdout(Stdio::piped()),
-    );
-    let mut ready = String::new();
-    BufReader::new(running.0.stdout.take().unwrap())
-        .read_line(&mut ready)
-        .unwrap();
-    assert_eq!(ready, "ready\n");
     assert_eq!(home.usage(&home.cache()), Usage::Idle);
 }
