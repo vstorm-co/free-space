@@ -11,7 +11,11 @@ Installers are attached to each [release](https://github.com/vstorm-co/free-spac
 | Windows | `FreeSpace-windows-x64-setup.exe`, or the `.msi` for managed computers |
 | Linux | `.deb`, `.rpm` or `.AppImage` |
 
-`SHA256SUMS` in the same release lets you check the file.
+`SHA256SUMS` in the same release lets you check the file. The [GitHub command line](https://cli.github.com) can also prove that it was built from this repository:
+
+```bash
+gh attestation verify FreeSpace-macos-arm64.dmg --repo vstorm-co/free-space
+```
 
 On a Mac, open the disk image and drag Free Space to Applications. macOS 12 or newer is needed.
 
@@ -22,6 +26,10 @@ macOS hides the trash, mail, messages, photo library and data of other programs 
 1. Press **Give access** in the window. System Settings opens on **Full Disk Access**.
 2. Turn on **Free Space**. If it is not on the list, add it with **+**.
 3. Open Free Space again and scan.
+
+## Update
+
+Free Space never connects to the internet, so it does not look for updates. Download the new version and replace the old one. Settings, history and saved files stay.
 
 ## Build it yourself
 

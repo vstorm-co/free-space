@@ -5,12 +5,15 @@ mod icons;
 mod session;
 mod trash;
 
-use std::{collections::HashMap, path::PathBuf, sync::Arc};
+use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
 use freespace_scan::Space;
 use session::{Choice, CleanEvent, Failure, ScanEvent, ScanResult, Session, Summary};
-use tauri::{AppHandle, Manager, State, ipc::Channel};
+use tauri::{AppHandle, Manager, RunEvent, State, ipc::Channel};
 use tauri_plugin_opener::OpenerExt;
+
+/// How long quitting waits for the item being removed.
+const LAST_ITEM: Duration = Duration::from_secs(30);
 
 type Shared<'a> = State<'a, Arc<Session>>;
 
@@ -33,7 +36,7 @@ async fn clean(
     events: Channel<CleanEvent>,
 ) -> Result<Summary, Failure> {
     let session = Arc::clone(&session);
-    // A removal goes on without a window, and history records it.
+    // A closed window cannot receive events. `run` lets the item in progress finish.
     in_background(move || session.clean(&choice, &|e| drop(events.send(e)))).await
 }
 
@@ -139,5 +142,13 @@ pub fn run() -> tauri::Result<()> {
             open_access,
             icons
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())?
+        .run(|app, event| {
+            // The only event that comes both after closing the window and after Cmd+Q.
+            if let RunEvent::Exit = event {
+                // Whatever is still unfinished is settled by the next start.
+                app.state::<Arc<Session>>().wind_down(LAST_ITEM);
+            }
+        });
+    Ok(())
 }
