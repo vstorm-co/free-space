@@ -30,4 +30,4 @@ It was made for computers that run coding agents, where worktrees, dependencies 
 | Proof that nothing uses a folder | yes | not yet, so files and folders are never called safe |
 | Removal | safe items | not for files and folders |
 
-The window and the command line are in Polish for now.
+The window and the command line speak English and Polish.

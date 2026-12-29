@@ -26,7 +26,7 @@ Coding agents leave worktrees behind, package managers keep every version they e
 
 ## Status
 
-Version 0.1 works on macOS. The Windows and Linux builds compile and scan, but they cannot tell yet whether a program is using a folder, so they never call a file or folder safe. The window and the command line speak Polish for now.
+Version 0.1 works on macOS. The Windows and Linux builds compile and scan, but they cannot tell yet whether a program is using a folder, so they never call a file or folder safe. The window and the command line speak English and Polish.
 
 ## Install
 

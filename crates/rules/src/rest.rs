@@ -56,7 +56,7 @@ pub(crate) fn caches(tree: &Tree, machine: &Machine) -> Vec<Candidate> {
                 evidence.holds.push(Hold::PartOfSystem);
             } else {
                 evidence.doubts.push(Doubt::Costly {
-                    reason: "zwykle odtwarza się sam, ale nie znam tego programu".into(),
+                    reason: "usually comes back on its own, but this program is not known".into(),
                 });
             }
             Candidate {
@@ -71,34 +71,30 @@ pub(crate) fn caches(tree: &Tree, machine: &Machine) -> Vec<Candidate> {
 /// Inner places come first, because outer ones do not count them again.
 pub(crate) fn places(tree: &Tree, machine: &Machine) -> Vec<Candidate> {
     let in_home = [
-        ("Desktop", "Drobne pliki na Biurku"),
-        ("Documents", "Drobne pliki w Dokumentach"),
-        ("Downloads", "Drobne pobrane pliki"),
-        ("Movies", "Drobne pliki w Filmach"),
-        ("Music", "Drobne pliki w Muzyce"),
-        ("Pictures", "Drobne pliki w Obrazach"),
-        ("Library", "Drobne dane programów"),
-        ("", "Drobne pliki w katalogu domowym"),
+        ("Desktop", "Small files on the Desktop"),
+        ("Documents", "Small files in Documents"),
+        ("Downloads", "Small downloads"),
+        ("Movies", "Small files in Movies"),
+        ("Music", "Small files in Music"),
+        ("Pictures", "Small files in Pictures"),
+        ("Library", "Small program data"),
+        ("", "Small files in the home folder"),
     ]
     .map(|(path, name)| (machine.home.join(path), name, Hold::ManySmallPieces));
     let brew = Hold::BelongsToProgram {
         program: "Homebrew".into(),
     };
     let outside = [
-        ("/opt/homebrew", "Programy z Homebrew", brew),
+        ("/opt/homebrew", "Homebrew programs", brew),
         (
             "/Users",
-            "Konta innych osób i pliki wspólne",
+            "Other accounts and shared files",
             Hold::PartOfSystem,
         ),
-        ("/Applications", "Mniejsze programy", Hold::ManySmallPieces),
-        ("/opt", "Dodatkowe oprogramowanie", Hold::PartOfSystem),
-        (
-            "/Library",
-            "Dodatki i narzędzia systemowe",
-            Hold::PartOfSystem,
-        ),
-        ("/private", "Pliki robocze systemu", Hold::PartOfSystem),
+        ("/Applications", "Smaller programs", Hold::ManySmallPieces),
+        ("/opt", "Additional software", Hold::PartOfSystem),
+        ("/Library", "System add-ons and tools", Hold::PartOfSystem),
+        ("/private", "System working files", Hold::PartOfSystem),
     ]
     .map(|(path, name, hold)| (Path::new(path).to_path_buf(), name, hold));
     in_home
@@ -124,7 +120,7 @@ pub(crate) fn unexplained(candidates: &[Candidate], used: u64, full_access: bool
             if full_access {
                 "macOS"
             } else {
-                "macOS i dane bez dostępu"
+                "macOS and data without access"
             }
             .into(),
             Location::Path("/System".into()),

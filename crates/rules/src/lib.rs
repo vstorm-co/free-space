@@ -7,6 +7,7 @@ mod docker;
 mod git;
 mod known;
 mod machine;
+mod names;
 mod orphans;
 mod personal;
 mod process;
@@ -27,6 +28,7 @@ pub use catalog::{Catalog, CatalogError, Topic};
 pub use docker::{DockerStatus, Resource, prune_build_cache};
 pub use git::{WorktreeOrigin, forget_worktree, worktree_origin};
 pub use machine::{App, Machine, OpenPath};
+pub use names::polish;
 pub use recheck::recheck;
 pub use worktrees::{Unsaved, unsaved};
 

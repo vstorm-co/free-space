@@ -19,6 +19,6 @@ If the computer turns off in the middle, the journal says how far it got, and th
 
 ## Saved files and history
 
-Both are in `~/Library/Application Support/Free Space`. After a removal, **Pokaż zachowane pliki** opens the saved files. `freespace history` lists what was removed and the command that brings it back.
+Both are in `~/Library/Application Support/Free Space`. After a removal, **Show saved files** opens the saved files. `freespace history` lists what was removed and the command that brings it back.
 
 Docker is asked to remove its own build cache; Free Space does not touch Docker's files.

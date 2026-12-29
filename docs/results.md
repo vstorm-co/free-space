@@ -4,17 +4,21 @@ The window has one list with three parts. The ring shows the same groups, in pro
 
 | Part | Meaning |
 |---|---|
-| **Możesz usunąć** (you can remove) | Restorable and not in use. Ticked at the start; untick what you want to keep. |
-| **Zdecyduj** (you decide) | Something could not be proven. The reason is next to each item. |
-| **Zostaje** (stays) | In use, unsaved work, or part of a program or the system. |
+| **You can remove** | Restorable and not in use. Ticked at the start; untick what you want to keep. |
+| **You decide** | Something could not be proven. The reason is next to each item. |
+| **Stays** | In use, unsaved work, or part of a program or the system. |
 
-Click a group to see its items, and the folder icon to show an item in Finder. Items under **Zdecyduj** cannot be removed from the window; it shows you where they are.
+Click a group to see its items, and the folder icon to show an item in Finder. Items under **You decide** cannot be removed from the window; it shows you where they are.
 
 ## Why the button promises less than the size
 
 macOS lets files share the same blocks. Package managers use this a lot: a package in the cache and its copy in a project can take the space once. Removing one of them frees nothing until the other one is gone.
 
 So there are two numbers. The size next to an item is what it takes up, and the button says what will **certainly** come back.
+
+## Language
+
+The window starts in English. Pick **Polski** at the top right to switch; the choice is remembered.
 
 ## Docker
 

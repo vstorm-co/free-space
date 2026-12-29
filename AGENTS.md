@@ -27,16 +27,19 @@ A desktop app and a command line program that scan the disk, group everything on
 | `crates/clean` | removal, saved files, journal, recovery |
 | `crates/cli` | the `freespace` command |
 | `app/src-tauri` | commands for the page; one scan or removal at a time |
-| `app/src/core` | zod schema of the core's answers, grouping, all Polish texts |
+| `app/src/core` | zod schema of the core's answers, grouping |
+| `app/src/core/i18n` | the window's texts, one file per language; `en.ts` sets the shape |
+| `crates/rules/locales` | names used by the rules in other languages, shared by the window and the command line |
 | `app/src/views`, `app/src/ring` | the list and the ring |
 
 Dependencies point one way: `app` and `cli` use `clean`, `clean` uses `rules`, `rules` uses `verdict` and `scan`.
 
 ## Common changes
 
-- **New known folder:** add it to `crates/rules/rules.toml`. No code.
+- **New known folder:** add it to `crates/rules/rules.toml` with an English name, and the Polish one to `crates/rules/locales/pl.json`. No code.
+- **New language:** a file next to `pl.ts`, a dictionary next to `pl.json`, a line in `app/src/core/i18n/index.ts`, and a variant of `Language` in `crates/cli/src/language.rs`. The compiler points at what is missing.
 - **New detector:** a file in `crates/rules/src`, a test in `crates/rules/tests/analyse.rs`, and a case in `every_byte_belongs_to_exactly_one_candidate` if it changes who owns bytes.
-- **New `Hold`, `Doubt`, `Kind` or `Topic`:** also `app/src/core/schema.ts`, `app/src/core/text.ts`, `app/src/core/groups.ts` and `crates/cli/src/text.rs`. The page rejects answers it does not know.
+- **New `Hold`, `Doubt`, `Kind` or `Topic`:** also `app/src/core/schema.ts`, `app/src/core/i18n`, `app/src/core/groups.ts` and `crates/cli/src/text.rs`. The page rejects answers it does not know.
 - **New system adapter:** open files in `crates/rules/src/machine.rs`, listing in `crates/scan/src/list`.
 
 ## Checks
@@ -60,7 +63,8 @@ Compiling `app/src-tauri` needs `app/dist` to exist; `pnpm build` makes it. CI r
 - `unwrap` and `expect` are denied outside tests. Every `unsafe` block says why it is sound.
 - Validate the core's answers with zod at the boundary; no casts around it.
 - Comments say why, not what. No speculative options or unused parameters.
-- User texts: short, plain Polish, no jargon, in `text.ts` or `text.rs` only. Code, comments and docs: English.
+- User texts: short and plain, no jargon, always in English and Polish. The window keeps them in `app/src/core/i18n`, the command line in `say!(english, polish)`.
+- Code, comments and docs: English.
 - One window. No tabs, no sidebar. Animations respect `prefers-reduced-motion`.
 
 ## Git

@@ -13,33 +13,33 @@ type Row = [
 ];
 
 const ROWS: Row[] = [
-  ["zadanie-130", 6.8, 5.9, "worktree", null, "safe"],
-  ["nowe-pokoje", 6.2, 4.2, "worktree", null, "safe"],
-  ["wersja-1-134", 4.2, 2.2, "worktree", null, "safe"],
-  ["Cache budowania Dockera", 2.6, 2.6, "docker", "containers", "safe"],
-  ["Pakiety Bun", 1.2, 0.02, "known", "packages", "safe"],
-  ["Pakiety npm", 0.2, 0.2, "known", "packages", "safe"],
-  ["panel/node_modules", 0.97, 0.74, "project_dependencies", null, "safe"],
+  ["task-130", 6.8, 5.9, "worktree", null, "safe"],
+  ["new-rooms", 6.2, 4.2, "worktree", null, "safe"],
+  ["release-1-134", 4.2, 2.2, "worktree", null, "safe"],
+  ["Docker build cache", 2.6, 2.6, "docker", "containers", "safe"],
+  ["Bun packages", 1.2, 0.02, "known", "packages", "safe"],
+  ["npm packages", 0.2, 0.2, "known", "packages", "safe"],
+  ["dashboard/node_modules", 0.97, 0.74, "project_dependencies", null, "safe"],
   ["api/.venv", 0.55, 0.55, "project_dependencies", null, "safe"],
-  ["film-z-wakacji", 22.3, null, "personal", "videos", "decide"],
-  ["nagranie.mp4", 2.2, null, "personal", "videos", "decide"],
-  ["Biblioteka Zdjęć", 31, null, "known", "photos", "decide"],
-  ["Kopie zapasowe iPhone'a i iPada", 18.4, null, "known", "phone_backups", "decide"],
-  ["instalator.dmg", 1.4, null, "personal", "downloads", "decide"],
-  ["sklep_postgres", 9.3, null, "docker", "volumes", "decide"],
-  ["wolumen 92eab2ff0acc", 4.1, null, "docker", "volumes", "decide"],
+  ["holiday-film", 22.3, null, "personal", "videos", "decide"],
+  ["recording.mp4", 2.2, null, "personal", "videos", "decide"],
+  ["Photos library", 31, null, "known", "photos", "decide"],
+  ["iPhone and iPad backups", 18.4, null, "known", "phone_backups", "decide"],
+  ["installer.dmg", 1.4, null, "personal", "downloads", "decide"],
+  ["shop_postgres", 9.3, null, "docker", "volumes", "decide"],
+  ["volume 92eab2ff0acc", 4.1, null, "docker", "volumes", "decide"],
   ["postgres:16", 0.4, null, "docker", "images", "decide"],
-  ["Modele Hugging Face", 3.9, null, "known", "models", "decide"],
-  ["Stary Edytor", 7.2, null, "program", null, "decide"],
+  ["Hugging Face models", 3.9, null, "known", "models", "decide"],
+  ["Old Editor", 7.2, null, "program", null, "decide"],
   ["Pi", 0.53, null, "orphan", null, "decide"],
-  ["Pakiety Pythona (uv)", 11.6, null, "known", "packages", "keep"],
-  ["poprawki-wygladu", 6.1, null, "worktree", null, "keep"],
-  ["sklep", 14, null, "project", null, "keep"],
-  ["Przeglądarka", 9.2, null, "app_data", null, "keep"],
-  ["Edytor wideo", 12, null, "program", null, "keep"],
+  ["Python packages (uv)", 11.6, null, "known", "packages", "keep"],
+  ["design-fixes", 6.1, null, "worktree", null, "keep"],
+  ["shop", 14, null, "project", null, "keep"],
+  ["Browser", 9.2, null, "app_data", null, "keep"],
+  ["Video Editor", 12, null, "program", null, "keep"],
   ["Xcode", 4, null, "program", null, "keep"],
-  ["macOS i dane bez dostępu", 48, null, "system", null, "keep"],
-  ["Dodatki i narzędzia systemowe", 14.7, null, "system", null, "keep"],
+  ["macOS and data without access", 48, null, "system", null, "keep"],
+  ["System add-ons and tools", 14.7, null, "system", null, "keep"],
 ];
 
 function item([name, gb, certain, kind, topic, verdict]: Row, id: number): Item {
@@ -64,7 +64,7 @@ function item([name, gb, certain, kind, topic, verdict]: Row, id: number): Item 
               : { how: "automatic" },
         },
         verdict,
-        save_first: name === "wersja-1-134" ? ["backend/.env", "backend/media/"] : [],
+        save_first: name === "release-1-134" ? ["backend/.env", "backend/media/"] : [],
       };
     case "decide":
       return {
@@ -77,10 +77,10 @@ function item([name, gb, certain, kind, topic, verdict]: Row, id: number): Item 
                 { code: "may_belong_to_program", program: "Pi Roam" },
                 { code: "cannot_be_restored" },
               ]
-            : name === "sklep_postgres"
+            : name === "shop_postgres"
               ? [
                   { code: "looks_like_database", engine: "PostgreSQL" },
-                  { code: "left_by_project", project: "sklep" },
+                  { code: "left_by_project", project: "shop" },
                   { code: "created_ago", days: 140 },
                   { code: "cannot_be_restored" },
                 ]
@@ -148,7 +148,7 @@ export function demoApi(pace = 1): Api {
         if (!found) throw new Error(`no demo item ${id}`);
         onEvent({ event: "started", id });
         await wait(900 * pace);
-        if (found.name === "Pakiety Bun") {
+        if (found.name === "Bun packages") {
           onEvent({ event: "refused", id, reason: { code: "used_meanwhile" } });
           continue;
         }

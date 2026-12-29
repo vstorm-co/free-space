@@ -369,7 +369,7 @@ mod tests {
     fn a_chosen_item_goes_away_and_the_rest_stays() {
         let (home, session) = session();
         let result = session.scan(&|_| {}).unwrap();
-        let ids = vec![id_of(&result, "Pakiety npm"), id_of(&result, ".ghost")];
+        let ids = vec![id_of(&result, "npm packages"), id_of(&result, ".ghost")];
         let events = RefCell::new(vec![]);
         let choice = Choice {
             scan: result.scan,
@@ -418,7 +418,10 @@ mod tests {
         let result = session.scan(&|_| {}).unwrap();
         let choice = Choice {
             scan: result.scan,
-            ids: vec![id_of(&result, "Pakiety npm"), id_of(&result, "Pakiety Bun")],
+            ids: vec![
+                id_of(&result, "npm packages"),
+                id_of(&result, "Bun packages"),
+            ],
         };
         let summary = session
             .clean(&choice, &|e| {

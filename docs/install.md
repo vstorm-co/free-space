@@ -17,9 +17,9 @@ On a Mac, open the disk image and drag Free Space to Applications. macOS 12 or n
 
 ## Give access to the whole disk
 
-macOS hides the trash, mail, messages, photo library and data of other programs until you allow a program to read them. Free Space works without that, but counts them as one item, "macOS i dane bez dostępu".
+macOS hides the trash, mail, messages, photo library and data of other programs until you allow a program to read them. Free Space works without that, but counts them as one item, "macOS and data without access".
 
-1. Press **Daj dostęp** in the window. System Settings opens on **Full Disk Access**.
+1. Press **Give access** in the window. System Settings opens on **Full Disk Access**.
 2. Turn on **Free Space**. If it is not on the list, add it with **+**.
 3. Open Free Space again and scan.
 
