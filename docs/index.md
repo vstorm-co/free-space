@@ -38,10 +38,11 @@ It is free, open source and works offline.
 
 ## What works where
 
-| | macOS | Windows and Linux |
-|---|---|---|
-| Scan and groups | yes | basic |
-| Proof that nothing uses a folder | yes | not yet, so files and folders are never called safe |
-| Removal | safe items | not for files and folders |
+| | macOS | Linux | Windows |
+|---|---|---|---|
+| Scan and groups | yes | basic, home folder only | basic, home folder only |
+| Proof that nothing uses a folder | yes | yes, [with exceptions](verdicts.md#programs-in-use) | not yet, so files and folders are never called safe |
+| Removal | safe items | safe items | not for files and folders |
+| Moving to the Trash | yes | not yet | not yet |
 
 The window and the command line speak English and Polish.

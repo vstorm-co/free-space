@@ -39,9 +39,6 @@ pub(crate) struct Buffer {
     words: Vec<u64>,
 }
 
-/// Whether this system tells which space is shared with other files.
-pub const KNOWS_SHARED_SPACE: bool = cfg!(unix);
-
 pub(crate) fn list(
     dir: &Path,
     exclusive: bool,

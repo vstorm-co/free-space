@@ -305,6 +305,22 @@ fn dependencies_are_offered_only_for_old_projects() {
 }
 
 #[test]
+fn dependencies_of_programs_are_not_offered() {
+    let home = Home::new();
+    for place in ["snap/editor/12", ".local/share/editor", "Library/Editor"] {
+        home.write(&format!("{place}/package-lock.json"), 5);
+        home.write(&format!("{place}/node_modules/big.js"), 60_000_000);
+    }
+    let report = home.report(30);
+    assert!(
+        !report
+            .candidates
+            .iter()
+            .any(|c| c.kind == Kind::ProjectDependencies)
+    );
+}
+
+#[test]
 fn dependencies_committed_to_git_stay() {
     let home = Home::new();
     home.write("site/package-lock.json", 5);
@@ -373,8 +389,8 @@ fn safe_candidates_say_how_much_space_is_certain_to_come_back() {
     .unwrap();
     let report = home.report(0);
     let exclusive = only(&report, Kind::Known).exclusive;
-    if cfg!(windows) {
-        // The link count is not known there, so nothing is promised.
+    if !freespace_scan::knows_shared_space(&home.path) {
+        // Nothing is promised where sharing is not known, such as on Windows and Btrfs.
         assert_eq!(exclusive, None);
         return;
     }

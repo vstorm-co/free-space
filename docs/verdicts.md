@@ -14,6 +14,17 @@ An item is safe when all of this is true:
 3. No running program uses it.
 4. There is no sign of work that exists only there.
 
+## Programs in use
+
+A folder is in use when a running program has a file open in it, works in it or was started from it. This is asked during the scan and twice more during a removal. Programs of other users are not visible.
+
+On Linux a folder is also in use when something is mounted in it or when it is mounted somewhere else. Usage stays unknown, and nothing is called safe, when:
+
+- a container runs as another user, which is usual with Docker: it may work on one of your folders,
+- one of your programs does not let anyone read what it has open; the login session, keepers of keys and the window manager are known exceptions,
+- the system hides processes (`hidepid`),
+- Free Space itself runs in a container, where programs outside are invisible.
+
 ## Worktrees
 
 A git worktree is safe when it has no changes and no untracked files, its commit is on a remote branch, nothing changed in it for 2 days and no program has it open. Unsaved changes, commits that exist only there, a merge in progress or a lock mean it stays. Submodules, other repositories inside and commits known only to a local branch make it a question.

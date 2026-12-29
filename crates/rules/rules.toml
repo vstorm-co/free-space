@@ -55,7 +55,7 @@ restore = "automatic"
 
 [[known]]
 name = "Homebrew downloads"
-paths = ["Library/Caches/Homebrew"]
+paths = ["Library/Caches/Homebrew", ".cache/Homebrew"]
 restore = "automatic"
 
 [[known]]
@@ -135,19 +135,19 @@ paths = [".colima"]
 [[known]]
 name = "Chrome cache"
 topic = "caches"
-paths = ["Library/Caches/Google/Chrome"]
+paths = ["Library/Caches/Google/Chrome", ".cache/google-chrome"]
 restore = "automatic"
 
 [[known]]
 name = "Firefox cache"
 topic = "caches"
-paths = ["Library/Caches/Firefox"]
+paths = ["Library/Caches/Firefox", ".cache/mozilla/firefox"]
 restore = "automatic"
 
 [[known]]
 name = "JetBrains cache"
 topic = "caches"
-paths = ["Library/Caches/JetBrains"]
+paths = ["Library/Caches/JetBrains", ".cache/JetBrains"]
 restore = "automatic"
 cost = "also holds the local history of file changes"
 
@@ -159,7 +159,7 @@ paths = ["Library/Application Support/MobileSync/Backup"]
 [[known]]
 name = "Trash"
 topic = "trash"
-paths = [".Trash"]
+paths = [".Trash", ".local/share/Trash"]
 
 [[known]]
 name = "Mail"
