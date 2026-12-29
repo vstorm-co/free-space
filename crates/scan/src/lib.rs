@@ -9,5 +9,6 @@ mod walk;
 
 pub use class::Class;
 pub use disk::{Space, space};
+pub use list::KNOWS_SHARED_SPACE;
 pub use tree::{Dir, DirId, LargeFile, Markers, Tree};
 pub use walk::{Progress, ScanOptions, SkipReason, Skipped, scan, scan_with};

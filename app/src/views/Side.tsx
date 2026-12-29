@@ -15,6 +15,7 @@ export type Handlers = {
   reveal: (id: number) => void;
   revealKept: () => void;
   openAccess: () => void;
+  icons: (ids: number[]) => Promise<Record<string, string>>;
   open: (key: string | null) => void;
   hover: (key: string | null) => void;
 };
@@ -63,6 +64,7 @@ export function Side({ state, openGroup, on }: Props) {
             onHover={on.hover}
             onSelect={on.select}
             onReveal={on.reveal}
+            loadIcons={on.icons}
           />
           <Button
             variant="primary"

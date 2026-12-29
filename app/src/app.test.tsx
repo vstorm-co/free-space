@@ -8,6 +8,7 @@ import { LANGUAGES } from "./core/i18n";
 import { plural } from "./core/i18n/pl";
 import { scanResultSchema } from "./core/schema";
 import { demoApi, demoResult } from "./demo";
+import { shapeOf } from "./icons";
 import { approach, slice, TAU } from "./ring/geometry";
 
 beforeEach(() => {
@@ -199,6 +200,27 @@ test("the language can be changed at any time and is remembered", async () => {
   cleanup();
   render(<App api={api} />);
   expect(await screen.findByRole("button", { name: "Skanuj dysk" })).toBeDefined();
+});
+
+test("programs show their own icon and other items a drawn one", async () => {
+  const user = await scanned(demoApi(0));
+  const pictures = () => document.querySelectorAll("li img").length;
+  expect(pictures()).toBe(0);
+  await user.click(screen.getByRole("button", { name: /^Unused programs/ }));
+  await waitFor(() => expect(pictures()).toBe(1));
+  expect(shapeOf(demoItem("recording.mp4"))).toBe("video");
+  expect(shapeOf(demoItem("installer.dmg"))).toBe("file");
+  expect(shapeOf(demoItem("holiday-film"))).toBe("folder");
+  expect(shapeOf(demoItem("shop_postgres"))).toBe("volume");
+});
+
+test("a list without program icons still works", async () => {
+  const api = demoApi(0);
+  api.icons = () => Promise.reject(new Error("no icons"));
+  const user = await scanned(api);
+  await user.click(screen.getByRole("button", { name: /^Unused programs/ }));
+  expect(screen.getByText("Old Editor")).toBeDefined();
+  expect(document.querySelector("li img")).toBeNull();
 });
 
 test("full access is asked for only when it is missing", async () => {

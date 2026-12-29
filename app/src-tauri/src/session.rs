@@ -2,7 +2,7 @@
 
 use std::{
     fmt, io,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, AtomicU32, Ordering},
@@ -13,8 +13,8 @@ use std::{
 
 use freespace_clean::{Cleaner, Recovered, Refusal, Stage, settle};
 use freespace_rules::{
-    Candidate, Catalog, DeadWorktrees, DockerStatus, Machine, Phase, analyse_with, data_dir,
-    scan_root,
+    App, Candidate, Catalog, DeadWorktrees, DockerStatus, Kind, Machine, Phase, analyse_with,
+    data_dir, scan_root,
 };
 use freespace_scan::{Progress, SkipReason, Space, scan_with, space};
 use freespace_verdict::Verdict;
@@ -38,6 +38,7 @@ pub(crate) struct Session {
 struct Scan {
     number: u32,
     candidates: Vec<Candidate>,
+    apps: Vec<App>,
 }
 
 #[derive(Debug, Serialize)]
@@ -93,6 +94,8 @@ pub(crate) struct ScanResult {
 #[derive(Debug, Serialize)]
 pub(crate) struct Item {
     pub id: usize,
+    /// A single file, not a folder.
+    pub file: bool,
     #[serde(flatten)]
     pub candidate: Candidate,
 }
@@ -210,6 +213,32 @@ impl Session {
             .ok_or(Failure::Outdated)
     }
 
+    /// The installed programs behind these items. Items without one are left out.
+    pub(crate) fn apps_of(&self, choice: &Choice) -> Result<Vec<(usize, PathBuf)>, Failure> {
+        let last = lock(&self.last);
+        let scan = last
+            .as_ref()
+            .filter(|s| s.number == choice.scan)
+            .ok_or(Failure::Outdated)?;
+        let app_of = |id: usize| {
+            let candidate = scan.candidates.get(id)?;
+            match candidate.kind {
+                Kind::Program => candidate.path().map(PathBuf::from),
+                Kind::AppData => scan
+                    .apps
+                    .iter()
+                    .find(|app| app.name.eq_ignore_ascii_case(&candidate.name))
+                    .map(|app| app.path.clone()),
+                _ => None,
+            }
+        };
+        Ok(choice
+            .ids
+            .iter()
+            .filter_map(|&id| Some((id, app_of(id)?)))
+            .collect())
+    }
+
     pub(crate) fn scan(&self, send: &(dyn Fn(ScanEvent) + Sync)) -> Result<ScanResult, Failure> {
         let _work = self.begin()?;
         // First, because it may put folders back.
@@ -245,6 +274,7 @@ impl Session {
         *lock(&self.last) = Some(Scan {
             number,
             candidates: report.candidates.clone(),
+            apps: machine.apps,
         });
         Ok(ScanResult {
             scan: number,
@@ -256,7 +286,12 @@ impl Session {
                 .candidates
                 .into_iter()
                 .enumerate()
-                .map(|(id, candidate)| Item { id, candidate })
+                .map(|(id, candidate)| Item {
+                    id,
+                    file: candidate.kind == Kind::Personal
+                        && candidate.path().is_some_and(Path::is_file),
+                    candidate,
+                })
                 .collect(),
             dead_worktrees: report.dead_worktrees,
             docker: report.docker,
@@ -355,7 +390,7 @@ mod tests {
             fs::create_dir_all(home.path().join(cache)).unwrap();
             fs::write(home.path().join(cache).join("blob"), vec![1; 12_000_000]).unwrap();
         }
-        let mut session = Session::new(fs::canonicalize(home.path()).unwrap());
+        let mut session = Session::new(dunce::canonicalize(home.path()).unwrap());
         session.check_docker = false;
         (home, session)
     }
@@ -390,6 +425,39 @@ mod tests {
             .map(|e| e["event"].as_str().unwrap())
             .collect();
         assert_eq!(names, ["started", "removed", "started", "refused"]);
+    }
+
+    #[test]
+    fn programs_and_their_data_lead_to_the_program() {
+        let (_home, session) = session();
+        let result = session.scan(&|_| {}).unwrap();
+        let known = &result.items[0].candidate;
+        let like = |kind: Kind, name: &str, path: &str| Candidate {
+            kind,
+            name: name.into(),
+            location: freespace_rules::Location::Path(path.into()),
+            ..known.clone()
+        };
+        let app = PathBuf::from("/Applications/Notes.app");
+        if let Some(scan) = lock(&session.last).as_mut() {
+            scan.candidates = vec![
+                like(Kind::Program, "Notes", "/Applications/Notes.app"),
+                like(Kind::AppData, "notes", "/Users/me/Library/Notes"),
+                like(Kind::AppData, "Gone", "/Users/me/Library/Gone"),
+                like(Kind::Personal, "Notes", "/Users/me/Notes"),
+            ];
+            scan.apps = vec![App {
+                name: "Notes".into(),
+                path: app.clone(),
+                id: None,
+            }];
+        }
+        let choice = Choice {
+            scan: result.scan,
+            ids: vec![0, 1, 2, 3, 99],
+        };
+        let found = session.apps_of(&choice).unwrap();
+        assert_eq!(found, [(0, app.clone()), (1, app)]);
     }
 
     #[test]

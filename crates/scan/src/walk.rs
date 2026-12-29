@@ -107,7 +107,7 @@ pub fn scan(root: &Path, options: &ScanOptions) -> io::Result<Tree> {
 /// # Errors
 /// The same as for [`scan`].
 pub fn scan_with(root: &Path, options: &ScanOptions, progress: &Progress) -> io::Result<Tree> {
-    let root = fs::canonicalize(root)?;
+    let root = dunce::canonicalize(root)?;
     fs::read_dir(&root)?;
     let shared = Shared {
         state: Mutex::new(State {

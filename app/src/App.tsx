@@ -26,7 +26,15 @@ export function App({ api }: { api: Api }) {
     api.disk().then((disk) => dispatch({ do: "disk", disk }), fail);
   }, [api, fail]);
 
+  const scan = state.view === "ready" ? state.results.data.scan : null;
+  // Kept between renders, or each one would ask for the icons again.
+  const icons = useCallback(
+    async (ids: number[]) => (scan === null ? {} : api.icons(scan, ids)),
+    [api, scan],
+  );
+
   const on: Handlers = {
+    icons,
     scan: () => {
       setOpen(null);
       setHover(null);

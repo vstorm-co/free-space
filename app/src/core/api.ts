@@ -5,6 +5,7 @@ import {
   cleanEventSchema,
   type Failure,
   failureSchema,
+  iconsSchema,
   type ScanEvent,
   type ScanResult,
   type Space,
@@ -23,6 +24,8 @@ export type Api = {
   stop(): Promise<void>;
   reveal(scan: number, id: number): Promise<void>;
   revealKept(): Promise<void>;
+  /** Icons of the programs behind these items; the ones without an icon are left out. */
+  icons(scan: number, ids: number[]): Promise<Record<string, string>>;
   /** Opens the system page where the user can let the program see everything. */
   openAccess(): Promise<void>;
 };
@@ -77,6 +80,7 @@ export const tauriApi: Api = {
   revealKept: async () => {
     await call("reveal_kept");
   },
+  icons: async (scan, ids) => iconsSchema.parse(await call("icons", { choice: { scan, ids } })),
   openAccess: async () => {
     await call("open_access");
   },

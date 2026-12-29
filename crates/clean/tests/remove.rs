@@ -27,7 +27,7 @@ struct Home {
 impl Home {
     fn new() -> Self {
         let temp = tempfile::tempdir().unwrap();
-        let path = fs::canonicalize(temp.path()).unwrap();
+        let path = dunce::canonicalize(temp.path()).unwrap();
         Self { _temp: temp, path }
     }
 

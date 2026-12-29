@@ -2,7 +2,6 @@
 
 use std::{
     collections::BTreeSet,
-    fs,
     io::{self, IsTerminal, Write},
     path::{Path, PathBuf},
 };
@@ -159,7 +158,7 @@ fn by_path<'a>(safe: &'a [Candidate], paths: &[PathBuf]) -> io::Result<Vec<&'a C
                 path.display()
             ))
         };
-        let real = fs::canonicalize(path).map_err(|_| not_safe())?;
+        let real = dunce::canonicalize(path).map_err(|_| not_safe())?;
         let found = safe
             .iter()
             .find(|c| c.path() == Some(&real))
@@ -291,7 +290,7 @@ fn report_recovered(item: &Recovered) {
 }
 
 pub(crate) fn print_history(home: &Path) -> io::Result<()> {
-    let home = fs::canonicalize(home)?;
+    let home = dunce::canonicalize(home)?;
     let mut out = io::stdout().lock();
     let records = history(&home)?;
     let removed = records

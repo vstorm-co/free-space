@@ -45,6 +45,7 @@ const ROWS: Row[] = [
 function item([name, gb, certain, kind, topic, verdict]: Row, id: number): Item {
   const base = {
     id,
+    file: kind === "personal" && name.includes("."),
     kind,
     topic,
     name,
@@ -121,6 +122,10 @@ export const demoResult: ScanResult = {
   recovered: [],
 };
 
+/** Stands in for the icon a real program has. */
+const demoIcon = (hue: number) =>
+  `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="3" y="3" width="26" height="26" rx="7" fill="hsl(${hue} 70% 55%)"/><circle cx="16" cy="16" r="6" fill="white"/></svg>`)}`;
+
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** `pace` 0 runs without waiting. */
@@ -163,6 +168,13 @@ export function demoApi(pace = 1): Api {
     },
     reveal: async () => {},
     revealKept: async () => {},
+    icons: async (_scan, ids) =>
+      Object.fromEntries(
+        ids.flatMap((id) => {
+          const kind = demoResult.items[id]?.kind;
+          return kind === "program" || kind === "app_data" ? [[id, demoIcon(id * 67)]] : [];
+        }),
+      ),
     openAccess: async () => {},
   };
 }

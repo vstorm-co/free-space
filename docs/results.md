@@ -8,7 +8,7 @@ The window has one list with three parts. The ring shows the same groups, in pro
 | **You decide** | Something could not be proven. The reason is next to each item. |
 | **Stays** | In use, unsaved work, or part of a program or the system. |
 
-Click a group to see its items, and the folder icon to show an item in Finder. Items under **You decide** cannot be removed from the window; it shows you where they are.
+Click a group to see its items, and the arrow at the end of a row to show an item in Finder. Items under **You decide** cannot be removed from the window; it shows you where they are.
 
 ## Why the button promises less than the size
 

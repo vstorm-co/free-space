@@ -1190,10 +1190,15 @@ dependencies = [
 name = "freespace-app"
 version = "0.1.0"
 dependencies = [
+ "dunce",
  "freespace-clean",
  "freespace-rules",
  "freespace-scan",
  "freespace-verdict",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-graphics",
+ "objc2-foundation",
  "serde",
  "serde_json",
  "tauri",
@@ -1206,6 +1211,7 @@ dependencies = [
 name = "freespace-clean"
 version = "0.1.0"
 dependencies = [
+ "dunce",
  "freespace-rules",
  "freespace-scan",
  "freespace-verdict",
@@ -1219,6 +1225,7 @@ name = "freespace-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "dunce",
  "freespace-clean",
  "freespace-rules",
  "freespace-scan",
@@ -1233,6 +1240,7 @@ dependencies = [
 name = "freespace-rules"
 version = "0.1.0"
 dependencies = [
+ "dunce",
  "freespace-scan",
  "freespace-verdict",
  "plist",
@@ -1246,6 +1254,7 @@ dependencies = [
 name = "freespace-scan"
 version = "0.1.0"
 dependencies = [
+ "dunce",
  "libc",
  "serde",
  "tempfile",
@@ -2478,6 +2487,7 @@ dependencies = [
  "block2",
  "objc2",
  "objc2-core-foundation",
+ "objc2-core-graphics",
  "objc2-foundation",
  "objc2-quartz-core",
 ]
