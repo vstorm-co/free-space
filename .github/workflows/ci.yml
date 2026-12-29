@@ -52,25 +52,6 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked --no-fail-fast
 
-  # Temporary: removed before review.
-  probe:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false}
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - run: cargo build -q -p freespace-cli
-      - name: Probe
-        run: |
-          uname -r; id; cat /etc/os-release | head -2
-          H=$(mktemp -d); C=$H/.npm/_cacache; mkdir -p $C/in $H/other; head -c 12000000 /dev/zero | tr '\0' x > $C/blob
-          look() { echo "== $1"; /usr/bin/time -f %es target/debug/freespace scan --json --no-docker --home $H | jq -c --arg p $C '.candidates[] | select(.location.path == $p) | {verdict, holds, doubts, exclusive}'; }
-          unread() { for d in /proc/[0-9]*; do [ "$(stat -c %u $d 2>/dev/null)" = "$(id -u)" ] || continue; ls $d/fd >/dev/null 2>&1 || grep -hsE '^(Name|State|PPid|NSpid|Threads|VmSize)' $d/status | tr '\n' ' '; done; echo; }
-          unread; look idle
-          eval $(ssh-agent); (cd $C/in && gpg-agent --daemon --homedir $H sleep 60 >/dev/null 2>&1 &) ; sleep 1; unread; look "key agents, one started in the cache"; pkill sleep || true; pkill gpg-agent || true; sleep 1
-          sudo mount --bind $C $H/other; look "mounted elsewhere"; sudo umount $H/other
-
   # One stable name for the required check, whatever the matrix holds.
   test:
     needs: core
