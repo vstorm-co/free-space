@@ -1,3 +1,8 @@
+---
+title: What happens when Free Space removes something
+description: "The steps of a removal: a second check, a journal, saved .env files, and how an interrupted removal is undone."
+---
+
 # What removal does
 
 Only items judged safe are deleted. They go for good, not to the Trash, because the Trash does not free any space.

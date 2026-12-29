@@ -1,3 +1,8 @@
+---
+title: Read the results of a scan
+description: "What the three groups mean, how to go through your own files one by one, and why the promised space is smaller than the size."
+---
+
 # Read the results
 
 The window has one list with three parts. The ring shows the same groups, in proportion to their size.

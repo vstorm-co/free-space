@@ -1,0 +1,26 @@
+# Free Space
+
+> Free, open source disk cleaner for developers who run coding agents. It scans the disk, groups everything on it and removes only what it can prove safe: leftover git worktrees from Claude Code, Codex and Cursor, package caches, dependencies of old projects and Docker build cache.
+
+- Works on macOS 12 or newer. Windows and Linux versions scan and group, but never call a file or folder safe yet.
+- Desktop app and command line program (`freespace scan`, `freespace clean`, `freespace history`), written in Rust with Tauri 2.
+- License: Apache-2.0. No telemetry, no account, no network access.
+- A worktree is safe only when it has no changes, its commit is on a remote, nothing changed in it for 2 days and no program has it open. Ignored files such as `.env` are saved before removal.
+- Docker volumes, AI models and personal files are never called safe. The user decides.
+- Made by Vstorm (https://vstorm.co).
+
+## Guides
+
+- [Clean up git worktrees left by coding agents](https://vstorm-co.github.io/free-space/guides/worktrees/): where agents keep them, how to check one by hand, what can be lost
+- [Mac disk full? What developers can safely delete](https://vstorm-co.github.io/free-space/guides/mac-disk-full/): folders that come back, folders to look at first, why free space does not grow
+- [Docker takes too much disk space](https://vstorm-co.github.io/free-space/guides/docker/): build cache, images, volumes
+- [Delete old node_modules, .venv and target folders](https://vstorm-co.github.io/free-space/guides/dependencies/): how to find and check them
+
+## Documentation
+
+- [Install](https://vstorm-co.github.io/free-space/install/)
+- [How verdicts are made](https://vstorm-co.github.io/free-space/verdicts/)
+- [What removal does](https://vstorm-co.github.io/free-space/removal/)
+- [Command line](https://vstorm-co.github.io/free-space/cli/)
+- [Questions and answers](https://vstorm-co.github.io/free-space/faq/)
+- [Source code](https://github.com/vstorm-co/free-space)

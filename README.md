@@ -5,6 +5,7 @@
 <h1 align="center">Free Space</h1>
 
 <p align="center">
+  A disk cleaner for developers who run coding agents.<br>
   See what fills your disk, why it is there, and what can safely go.
 </p>
 
@@ -16,13 +17,20 @@
 
 ![The Free Space window: a ring of everything on the disk, with the removable part in blue](docs/assets/window.png)
 
-Coding agents leave worktrees behind, package managers keep every version they ever downloaded, and Docker keeps volumes of projects you closed last year. Free Space scans the whole disk, puts everything into a few groups and tells you which of them come back on their own.
+Claude Code, Codex and Cursor leave git worktrees behind, each with its own `node_modules` or `target`. Package managers keep every version they ever downloaded, and Docker keeps volumes of projects you closed last year. Free Space scans the whole disk, puts everything into a few groups and tells you which of them come back on their own.
 
 - **Every verdict has evidence.** An item is safe only when it can be restored and nothing uses it. When proof is missing, it becomes your decision.
 - **Git worktrees are checked for real work**: unsaved changes, commits that exist only there, ignored files such as `.env`.
 - **Docker is listed piece by piece**: volumes that look like databases, images only stopped containers need, build cache.
 - **The number is honest.** Files that share blocks do not free their full size, so the window shows what will certainly come back.
 - **Removal checks again** right before deleting, and copies files that exist nowhere else to a separate folder first.
+
+## Guides
+
+- [Clean up git worktrees left by coding agents](https://vstorm-co.github.io/free-space/guides/worktrees/)
+- [Mac disk full? What developers can safely delete](https://vstorm-co.github.io/free-space/guides/mac-disk-full/)
+- [Docker takes too much disk space](https://vstorm-co.github.io/free-space/guides/docker/)
+- [Delete old `node_modules`, `.venv` and `target` folders](https://vstorm-co.github.io/free-space/guides/dependencies/)
 
 ## Status
 

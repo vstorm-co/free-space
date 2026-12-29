@@ -1,5 +1,5 @@
 site_name: Free Space
-site_description: See what fills your disk, why it is there, and what can safely go.
+site_description: Free, open source disk cleaner for developers. Finds git worktrees of coding agents, caches, old node_modules and Docker data. Removes only what is proven safe.
 site_url: https://vstorm-co.github.io/free-space/
 repo_url: https://github.com/vstorm-co/free-space
 repo_name: vstorm-co/free-space
@@ -7,6 +7,7 @@ edit_uri: edit/main/docs/
 
 theme:
   name: material
+  custom_dir: overrides
   language: en
   logo: assets/mark.svg
   favicon: assets/icon.svg
@@ -52,13 +53,19 @@ validation:
   links: {anchors: warn, unrecognized_links: warn}
 
 nav:
-  - Free Space: index.md
+  - Home: index.md
+  - Solve a problem:
+      - Worktrees of coding agents: guides/worktrees.md
+      - Mac disk full: guides/mac-disk-full.md
+      - Docker: guides/docker.md
+      - node_modules, .venv, target: guides/dependencies.md
   - Guide:
       - Install: install.md
       - Read the results: results.md
       - How verdicts are made: verdicts.md
       - What removal does: removal.md
       - Command line: cli.md
+      - Questions and answers: faq.md
   - Development:
       - Architecture: development/architecture.md
       - Releasing: development/releasing.md
