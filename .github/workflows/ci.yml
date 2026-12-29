@@ -52,6 +52,34 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked --no-fail-fast
 
+  # Temporary: removed before review.
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo build -q -p freespace-cli
+      - name: Probe
+        run: |
+          uname -r; id; cat /etc/os-release | head -2
+          H=$(mktemp -d); C=$H/.npm/_cacache; mkdir -p $C/in $H/other; head -c 12000000 /dev/zero | tr '\0' x > $C/blob
+          look() { echo "== $1"; /usr/bin/time -f %es target/debug/freespace scan --json --no-docker --home $H | jq -c '.candidates[0] | {verdict, holds, doubts, exclusive}'; }
+          unread() { for d in /proc/[0-9]*; do [ "$(stat -c %u $d 2>/dev/null)" = "$(id -u)" ] || continue; ls $d/fd >/dev/null 2>&1 || grep -hsE '^(Name|State|PPid|NSpid|Threads|VmSize)' $d/status | tr '\n' ' '; done; echo; }
+          unread; look idle
+          (cd $C/in && exec sleep 300) & P=$!; sleep 1; look "working directory"; kill $P
+          google-chrome --headless=new --user-data-dir=$H/profile --remote-debugging-port=9333 about:blank >/dev/null 2>&1 & P=$!; sleep 8
+          unread; look "chrome running"; kill $P; sleep 3
+          docker run -d --rm --name a alpine sleep 300 >/dev/null; look "docker as root"; docker rm -f a >/dev/null
+          docker run -d --rm --name b -u $(id -u):$(id -g) -v $C:/work -w /work/in alpine sleep 300 >/dev/null; look "docker as this user, folder mounted"; docker rm -f b >/dev/null
+          sudo mount --bind $H/other $C/in; look "bind mount inside"; sudo umount $C/in
+          sudo mount --bind $C $H/other; look "mounted elsewhere"; sudo umount $H/other
+          sudo mount -o remount,hidepid=2 /proc; look hidepid; sudo mount -o remount,hidepid=0 /proc
+          docker run --rm -v $PWD/target/debug/freespace:/f:ro -v $H:$H ubuntu:24.04 /f scan --json --no-docker --home $H | jq -c '.candidates[0].verdict' || true
+          look "idle again"
+          target/debug/freespace clean --no-docker --yes $C --home $H; ls -la $H/.npm
+
   # One stable name for the required check, whatever the matrix holds.
   test:
     needs: core
