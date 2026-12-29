@@ -1,0 +1,68 @@
+site_name: Free Space
+site_description: See what fills your disk, why it is there, and what can safely go.
+site_url: https://vstorm-co.github.io/free-space/
+repo_url: https://github.com/vstorm-co/free-space
+repo_name: vstorm-co/free-space
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  language: en
+  logo: assets/mark.svg
+  favicon: assets/icon.svg
+  font: {text: Onest, code: JetBrains Mono}
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle: {icon: material/weather-night, name: Switch to dark mode}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle: {icon: material/weather-sunny, name: Switch to light mode}
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+    - content.action.edit
+  icon: {repo: fontawesome/brands/github}
+
+extra_css: [assets/extra.css]
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc: {permalink: true}
+  - pymdownx.highlight
+  - pymdownx.superfences
+
+plugins: [search]
+
+validation:
+  links: {anchors: warn, unrecognized_links: warn}
+
+nav:
+  - Free Space: index.md
+  - Guide:
+      - Install: install.md
+      - Read the results: results.md
+      - How verdicts are made: verdicts.md
+      - What removal does: removal.md
+      - Command line: cli.md
+  - Development:
+      - Architecture: development/architecture.md
+      - Releasing: development/releasing.md
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/vstorm-co/free-space

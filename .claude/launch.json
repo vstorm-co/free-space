@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "okno", "runtimeExecutable": "pnpm", "runtimeArgs": ["--dir", "app", "dev"], "port": 1430 }
+  ]
+}

@@ -1,0 +1,30 @@
+:root {
+  --md-primary-fg-color: #2456e6;
+  --md-primary-fg-color--light: #4a7bff;
+  --md-primary-fg-color--dark: #1d45d0;
+  --md-accent-fg-color: #2456e6;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-hue: 222;
+  --md-typeset-a-color: #8aa8ff;
+  --md-accent-fg-color: #a9beff;
+}
+
+.md-typeset h1 {
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  color: inherit;
+}
+
+.md-typeset h2 {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.md-typeset .window {
+  display: block;
+  margin: 1.6rem 0;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 0.6rem;
+}

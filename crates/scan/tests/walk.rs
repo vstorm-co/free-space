@@ -1,0 +1,138 @@
+#![allow(clippy::unwrap_used)] // Helpers outside `#[test]` functions may fail the test too.
+
+use std::{fs, path::Path};
+
+#[cfg(unix)]
+use freespace_scan::SkipReason;
+use freespace_scan::{Markers, ScanOptions, scan};
+
+fn write(path: &Path, bytes: usize) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, vec![7; bytes]).unwrap();
+}
+
+#[test]
+fn adds_up_nested_directories_and_finds_markers() {
+    let dir = tempfile::tempdir().unwrap();
+    write(&dir.path().join("a/b/big"), 100_000);
+    write(&dir.path().join("a/.env"), 10);
+    write(&dir.path().join("a/.env.example"), 10);
+    write(&dir.path().join("a/.git/HEAD"), 10);
+
+    let tree = scan(dir.path(), &ScanOptions::default()).unwrap();
+    let a = tree.dir(tree.find(&tree.root().join("a")).unwrap());
+    assert!(a.allocated >= 100_000);
+    assert_eq!(a.allocated, tree.total().allocated);
+    assert_eq!((a.files, a.secrets), (4, 1));
+    assert!(a.markers.has(Markers::GIT_DIR) && !a.markers.has(Markers::GIT_FILE));
+    let b = tree.find(&tree.root().join("a/b")).unwrap();
+    assert_eq!(tree.path(b), tree.root().join("a/b"));
+}
+
+#[cfg(unix)]
+#[test]
+fn does_not_follow_symlinks() {
+    let outside = tempfile::tempdir().unwrap();
+    write(&outside.path().join("huge"), 5_000_000);
+    let dir = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("link")).unwrap();
+    let tree = scan(dir.path(), &ScanOptions::default()).unwrap();
+    assert!(tree.total().allocated < 100_000);
+}
+
+#[cfg(unix)]
+#[test]
+fn counts_a_hard_linked_file_once_and_never_promises_its_space() {
+    let dir = tempfile::tempdir().unwrap();
+    write(&dir.path().join("one/file"), 1_000_000);
+    fs::create_dir(dir.path().join("two")).unwrap();
+    fs::hard_link(dir.path().join("one/file"), dir.path().join("two/file")).unwrap();
+    let total = scan(
+        dir.path(),
+        &ScanOptions {
+            exclusive: true,
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .total()
+    .clone();
+    assert!(
+        (1_000_000..1_100_000).contains(&total.allocated),
+        "{}",
+        total.allocated
+    );
+    assert_eq!(total.exclusive, 0);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_clone_gives_back_no_space_on_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    write(&dir.path().join("original"), 4_000_000);
+    let status = std::process::Command::new("cp")
+        .arg("-c")
+        .args([dir.path().join("original"), dir.path().join("clone")])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let total = scan(
+        dir.path(),
+        &ScanOptions {
+            exclusive: true,
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .total()
+    .clone();
+    assert!(total.allocated >= 8_000_000);
+    assert!(total.exclusive < 1_000_000, "{}", total.exclusive);
+}
+
+#[cfg(unix)]
+#[test]
+fn reports_what_it_could_not_or_must_not_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    write(&dir.path().join("private/x"), 10);
+    write(&dir.path().join("closed/x"), 10);
+    let root = fs::canonicalize(dir.path()).unwrap();
+    fs::set_permissions(root.join("closed"), fs::Permissions::from_mode(0o000)).unwrap();
+    let options = ScanOptions {
+        exclude: vec![root.join("private")],
+        ..Default::default()
+    };
+    let tree = scan(&root, &options).unwrap();
+    fs::set_permissions(root.join("closed"), fs::Permissions::from_mode(0o755)).unwrap();
+
+    let mut reasons: Vec<_> = tree
+        .skipped
+        .iter()
+        .map(|s| (s.path.clone(), s.reason))
+        .collect();
+    reasons.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        reasons,
+        [
+            (
+                root.join("closed"),
+                SkipReason::Unreadable(std::io::ErrorKind::PermissionDenied)
+            ),
+            (root.join("private"), SkipReason::Excluded),
+        ]
+    );
+    assert!(tree.total().incomplete);
+}
+
+#[test]
+fn progress_ends_at_the_totals() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("a")).unwrap();
+    fs::write(dir.path().join("a/one"), [1; 9000]).unwrap();
+    fs::write(dir.path().join("two"), [1; 9000]).unwrap();
+    let progress = freespace_scan::Progress::default();
+    let tree = freespace_scan::scan_with(dir.path(), &ScanOptions::default(), &progress).unwrap();
+    assert_eq!(progress.files(), 2);
+    assert_eq!(progress.bytes(), tree.total().allocated);
+}

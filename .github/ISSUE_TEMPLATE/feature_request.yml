@@ -1,0 +1,14 @@
+name: Feature request
+description: Something Free Space should find, explain or do
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What fills your disk, or what is hard to do now
+    validations: {required: true}
+  - type: textarea
+    id: proof
+    attributes:
+      label: How can the program tell that it is safe to remove
+      description: For a new kind of item. Which command brings it back, and what shows that nothing uses it?

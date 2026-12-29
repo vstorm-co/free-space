@@ -1,0 +1,25 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule: {interval: monthly}
+    open-pull-requests-limit: 5
+    labels: [dependencies, rust]
+    groups: {rust: {applies-to: version-updates, patterns: ["*"]}}
+    cooldown: {default-days: 7}
+  - package-ecosystem: npm
+    directory: /app
+    schedule: {interval: monthly}
+    open-pull-requests-limit: 5
+    labels: [dependencies, frontend]
+    groups: {frontend: {applies-to: version-updates, patterns: ["*"]}}
+    cooldown: {default-days: 7}
+    ignore:
+      # The JavaScript half of Tauri has to match the Rust half in Cargo.lock.
+      - dependency-name: "@tauri-apps/api"
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: monthly}
+    labels: [dependencies, ci]
+    groups: {actions: {applies-to: version-updates, patterns: ["*"]}}
+    cooldown: {default-days: 7}

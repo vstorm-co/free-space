@@ -1,0 +1,23 @@
+# Read the results
+
+The window has one list with three parts. The ring shows the same groups, in proportion to their size.
+
+| Part | Meaning |
+|---|---|
+| **Możesz usunąć** (you can remove) | Restorable and not in use. Ticked at the start; untick what you want to keep. |
+| **Zdecyduj** (you decide) | Something could not be proven. The reason is next to each item. |
+| **Zostaje** (stays) | In use, unsaved work, or part of a program or the system. |
+
+Click a group to see its items, and the folder icon to show an item in Finder. Items under **Zdecyduj** cannot be removed from the window; it shows you where they are.
+
+## Why the button promises less than the size
+
+macOS lets files share the same blocks. Package managers use this a lot: a package in the cache and its copy in a project can take the space once. Removing one of them frees nothing until the other one is gone.
+
+So there are two numbers. The size next to an item is what it takes up, and the button says what will **certainly** come back.
+
+## Docker
+
+Volumes are always your decision, because they can hold the only copy of a database. To help with it, Free Space shows what the volume looks like (PostgreSQL, for example), which project made it, when, and which stopped containers still need it. Volumes with a long random name were usually named by Docker for a container that is gone.
+
+Only build cache that no layer uses is called safe. If Docker is not running, the window says so and shows its virtual disk as one item.

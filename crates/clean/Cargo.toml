@@ -1,0 +1,21 @@
+[package]
+name = "freespace-clean"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+freespace-rules.workspace = true
+freespace-verdict.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+freespace-scan.workspace = true
+tempfile.workspace = true

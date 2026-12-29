@@ -1,0 +1,12 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
+  "files": { "includes": ["src/**", "*.ts", "*.json", "index.html"] },
+  "formatter": { "indentStyle": "space", "lineWidth": 100 },
+  "css": { "parser": { "tailwindDirectives": true } },
+  "linter": {
+    "rules": {
+      "a11y": { "useSemanticElements": "off" },
+      "complexity": { "noImportantStyles": "off" }
+    }
+  }
+}

@@ -1,0 +1,441 @@
+//! One window's work with the core, without any dependency on the window itself.
+
+use std::{
+    fmt, io,
+    path::PathBuf,
+    sync::{
+        Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, AtomicU32, Ordering},
+    },
+    thread,
+    time::Duration,
+};
+
+use freespace_clean::{Cleaner, Recovered, Refusal, Stage, settle};
+use freespace_rules::{
+    Candidate, Catalog, DeadWorktrees, DockerStatus, Machine, Phase, analyse_with, data_dir,
+    scan_root,
+};
+use freespace_scan::{Progress, SkipReason, Space, scan_with, space};
+use freespace_verdict::Verdict;
+use serde::{Deserialize, Serialize};
+
+const TICK: Duration = Duration::from_millis(80);
+/// APFS gives space back shortly after a deletion returns.
+const SETTLE: Duration = Duration::from_millis(1200);
+
+pub(crate) struct Session {
+    home: PathBuf,
+    check_docker: bool,
+    /// Held for the whole of a scan or removal, so that they never overlap.
+    work: Mutex<()>,
+    /// The last finished scan. Never held during work, so lookups do not wait.
+    last: Mutex<Option<Scan>>,
+    scans: AtomicU32,
+    stop: AtomicBool,
+}
+
+struct Scan {
+    number: u32,
+    candidates: Vec<Candidate>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "code", rename_all = "snake_case")]
+pub(crate) enum Failure {
+    /// Another scan or removal is running, here or in another copy of the program.
+    Busy,
+    /// The page refers to a scan that has been replaced.
+    Outdated,
+    Other {
+        message: String,
+    },
+}
+
+impl Failure {
+    pub(crate) fn other(error: impl fmt::Display) -> Self {
+        Self::Other {
+            message: error.to_string(),
+        }
+    }
+}
+
+impl From<io::Error> for Failure {
+    fn from(error: io::Error) -> Self {
+        match error.kind() {
+            io::ErrorKind::ResourceBusy => Self::Busy,
+            _ => Self::other(error),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub(crate) enum ScanEvent {
+    Walking { files: u64, bytes: u64 },
+    Phase { phase: Phase },
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct ScanResult {
+    pub scan: u32,
+    pub home: PathBuf,
+    pub disk: Space,
+    pub files: u64,
+    pub items: Vec<Item>,
+    pub dead_worktrees: Vec<DeadWorktrees>,
+    pub docker: DockerStatus,
+    pub unreadable: usize,
+    pub full_access: bool,
+    pub recovered: Vec<RecoveredItem>,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct Item {
+    pub id: usize,
+    #[serde(flatten)]
+    pub candidate: Candidate,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct RecoveredItem {
+    name: String,
+    /// `None` when it could not be settled and waits for another try.
+    stage: Option<Stage>,
+}
+
+impl From<Recovered> for RecoveredItem {
+    fn from(recovered: Recovered) -> Self {
+        Self {
+            name: recovered.entry.name,
+            stage: recovered.result.ok(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct Choice {
+    pub scan: u32,
+    pub ids: Vec<usize>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub(crate) enum CleanEvent {
+    Started {
+        id: usize,
+    },
+    Removed {
+        id: usize,
+        kept: bool,
+        unfinished: bool,
+        free: Option<u64>,
+    },
+    Refused {
+        id: usize,
+        reason: Reason,
+    },
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "code", rename_all = "snake_case")]
+pub(crate) enum Reason {
+    Gone,
+    NoLongerSafe {
+        #[serde(flatten)]
+        verdict: Verdict,
+    },
+    UsedMeanwhile,
+    UnexpectedPlace,
+    Failed {
+        message: String,
+    },
+}
+
+impl From<Refusal> for Reason {
+    fn from(refusal: Refusal) -> Self {
+        match refusal {
+            Refusal::Gone => Self::Gone,
+            Refusal::NoLongerSafe(verdict) => Self::NoLongerSafe { verdict },
+            Refusal::UsedMeanwhile => Self::UsedMeanwhile,
+            Refusal::UnexpectedPlace => Self::UnexpectedPlace,
+            Refusal::Failed(e) => Self::Failed {
+                message: e.to_string(),
+            },
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct Summary {
+    pub before: Space,
+    pub after: Space,
+    pub stopped: bool,
+}
+
+impl Session {
+    pub(crate) fn new(home: PathBuf) -> Self {
+        Self {
+            home,
+            check_docker: true,
+            work: Mutex::new(()),
+            last: Mutex::new(None),
+            scans: AtomicU32::new(0),
+            stop: AtomicBool::new(false),
+        }
+    }
+
+    pub(crate) fn disk(&self) -> Result<Space, Failure> {
+        Ok(space(&self.home)?)
+    }
+
+    pub(crate) fn kept_dir(&self) -> PathBuf {
+        data_dir(&self.home).join("kept")
+    }
+
+    pub(crate) fn stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+
+    pub(crate) fn path_of(&self, scan: u32, id: usize) -> Result<PathBuf, Failure> {
+        let last = lock(&self.last);
+        let scan = last
+            .as_ref()
+            .filter(|s| s.number == scan)
+            .ok_or(Failure::Outdated)?;
+        scan.candidates
+            .get(id)
+            .and_then(Candidate::path)
+            .map(PathBuf::from)
+            .ok_or(Failure::Outdated)
+    }
+
+    pub(crate) fn scan(&self, send: &(dyn Fn(ScanEvent) + Sync)) -> Result<ScanResult, Failure> {
+        let _work = self.begin()?;
+        // First, because it may put folders back.
+        let recovered = settle(&self.home)?;
+        let catalog = Catalog::built_in().map_err(Failure::other)?;
+        let mut machine = Machine::current(&self.home)?;
+        machine.check_docker = self.check_docker;
+
+        let progress = Progress::default();
+        let walked = AtomicBool::new(false);
+        let tree = thread::scope(|scope| {
+            let walk = scope.spawn(|| {
+                let (root, options) = scan_root(&machine);
+                let tree = scan_with(root, &options, &progress);
+                walked.store(true, Ordering::Relaxed);
+                tree
+            });
+            while !walked.load(Ordering::Relaxed) && !walk.is_finished() {
+                send(ScanEvent::Walking {
+                    files: progress.files(),
+                    bytes: progress.bytes(),
+                });
+                thread::sleep(TICK);
+            }
+            walk.join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+        })?;
+        let report = analyse_with(&tree, &machine, &catalog, &mut |phase| {
+            send(ScanEvent::Phase { phase });
+        });
+
+        let number = self.scans.fetch_add(1, Ordering::Relaxed) + 1;
+        *lock(&self.last) = Some(Scan {
+            number,
+            candidates: report.candidates.clone(),
+        });
+        Ok(ScanResult {
+            scan: number,
+            disk: space(&machine.home)?,
+            full_access: machine.full_access,
+            home: machine.home,
+            files: tree.total().files,
+            items: report
+                .candidates
+                .into_iter()
+                .enumerate()
+                .map(|(id, candidate)| Item { id, candidate })
+                .collect(),
+            dead_worktrees: report.dead_worktrees,
+            docker: report.docker,
+            unreadable: tree
+                .skipped
+                .iter()
+                .filter(|s| matches!(s.reason, SkipReason::Unreadable(_)))
+                .count(),
+            recovered: recovered.into_iter().map(Into::into).collect(),
+        })
+    }
+
+    pub(crate) fn clean(
+        &self,
+        choice: &Choice,
+        send: &dyn Fn(CleanEvent),
+    ) -> Result<Summary, Failure> {
+        let _work = self.begin()?;
+        let chosen = self.chosen(choice)?;
+        self.stop.store(false, Ordering::Relaxed);
+
+        let catalog = Catalog::built_in().map_err(Failure::other)?;
+        let mut machine = Machine::current(&self.home)?;
+        machine.check_docker = self.check_docker;
+        let before = space(&self.home)?;
+        let (mut cleaner, _) = Cleaner::open(&self.home)?;
+        let mut facts = || {
+            machine.refresh();
+            machine.clone()
+        };
+        let mut stopped = false;
+        for (id, candidate) in chosen {
+            if self.stop.load(Ordering::Relaxed) {
+                stopped = true;
+                break;
+            }
+            send(CleanEvent::Started { id });
+            send(match cleaner.remove(&candidate, &catalog, &mut facts) {
+                Ok(removed) => CleanEvent::Removed {
+                    id,
+                    kept: removed.kept.is_some(),
+                    unfinished: removed.unfinished.is_some(),
+                    free: space(&self.home).ok().map(|s| s.free),
+                },
+                Err(refusal) => CleanEvent::Refused {
+                    id,
+                    reason: refusal.into(),
+                },
+            });
+        }
+        thread::sleep(SETTLE);
+        Ok(Summary {
+            before,
+            after: space(&self.home)?,
+            stopped,
+        })
+    }
+
+    fn chosen(&self, choice: &Choice) -> Result<Vec<(usize, Candidate)>, Failure> {
+        let last = lock(&self.last);
+        let scan = last
+            .as_ref()
+            .filter(|s| s.number == choice.scan)
+            .ok_or(Failure::Outdated)?;
+        choice
+            .ids
+            .iter()
+            .map(|id| Some((*id, scan.candidates.get(*id)?.clone())))
+            .collect::<Option<_>>()
+            .ok_or(Failure::Outdated)
+    }
+
+    fn begin(&self) -> Result<MutexGuard<'_, ()>, Failure> {
+        match self.work.try_lock() {
+            Ok(guard) => Ok(guard),
+            Err(std::sync::TryLockError::Poisoned(e)) => Ok(e.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => Err(Failure::Busy),
+        }
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[allow(clippy::unwrap_used)] // Helpers outside `#[test]` functions may fail the test too.
+mod tests {
+    use std::{cell::RefCell, fs};
+
+    use super::*;
+
+    fn session() -> (tempfile::TempDir, Session) {
+        let home = tempfile::tempdir().unwrap();
+        for cache in [".npm/_cacache", ".bun/install/cache", ".ghost"] {
+            fs::create_dir_all(home.path().join(cache)).unwrap();
+            fs::write(home.path().join(cache).join("blob"), vec![1; 12_000_000]).unwrap();
+        }
+        let mut session = Session::new(fs::canonicalize(home.path()).unwrap());
+        session.check_docker = false;
+        (home, session)
+    }
+
+    fn id_of(result: &ScanResult, name: &str) -> usize {
+        let found = result.items.iter().find(|i| i.candidate.name == name);
+        found.unwrap().id
+    }
+
+    #[test]
+    fn a_chosen_item_goes_away_and_the_rest_stays() {
+        let (home, session) = session();
+        let result = session.scan(&|_| {}).unwrap();
+        let ids = vec![id_of(&result, "Pakiety npm"), id_of(&result, ".ghost")];
+        let events = RefCell::new(vec![]);
+        let choice = Choice {
+            scan: result.scan,
+            ids,
+        };
+        session
+            .clean(&choice, &|e| {
+                events.borrow_mut().push(serde_json::to_value(e).unwrap());
+            })
+            .unwrap();
+        assert!(!home.path().join(".npm/_cacache").exists());
+        assert!(home.path().join(".bun/install/cache/blob").exists());
+        // `.ghost` needs a decision, so the core turns it down even when asked.
+        assert!(home.path().join(".ghost/blob").exists());
+        let events = events.into_inner();
+        let names: Vec<_> = events
+            .iter()
+            .map(|e| e["event"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["started", "removed", "started", "refused"]);
+    }
+
+    #[test]
+    fn numbers_from_an_older_scan_are_rejected() {
+        let (home, session) = session();
+        let old = session.scan(&|_| {}).unwrap();
+        session.scan(&|_| {}).unwrap();
+        let choice = Choice {
+            scan: old.scan,
+            ids: vec![0],
+        };
+        assert!(matches!(
+            session.clean(&choice, &|_| {}),
+            Err(Failure::Outdated)
+        ));
+        assert!(matches!(
+            session.path_of(old.scan, 0),
+            Err(Failure::Outdated)
+        ));
+        assert!(home.path().join(".npm/_cacache/blob").exists());
+    }
+
+    #[test]
+    fn stopping_leaves_the_items_that_have_not_started() {
+        let (home, session) = session();
+        let result = session.scan(&|_| {}).unwrap();
+        let choice = Choice {
+            scan: result.scan,
+            ids: vec![id_of(&result, "Pakiety npm"), id_of(&result, "Pakiety Bun")],
+        };
+        let summary = session
+            .clean(&choice, &|e| {
+                if matches!(e, CleanEvent::Started { .. }) {
+                    session.stop();
+                }
+            })
+            .unwrap();
+        assert!(summary.stopped);
+        assert!(!home.path().join(".npm/_cacache").exists());
+        assert!(home.path().join(".bun/install/cache/blob").exists());
+    }
+
+    #[test]
+    fn a_second_task_does_not_start_while_one_runs() {
+        let (_home, session) = session();
+        let _running = session.begin().unwrap();
+        assert!(matches!(session.scan(&|_| {}), Err(Failure::Busy)));
+    }
+}

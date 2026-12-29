@@ -1,0 +1,13 @@
+/target
+.DS_Store
+node_modules
+/app/dist
+/app/src-tauri/gen
+/site
+.env
+.env.*
+*.p12
+*.pfx
+*.p8
+# Working notes that stay on this computer.
+/.notes

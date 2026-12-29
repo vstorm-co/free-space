@@ -1,0 +1,314 @@
+//! Finds removal candidates in a scanned tree and gathers evidence about each.
+//! Read-only: nothing here changes the disk.
+
+mod catalog;
+mod deps;
+mod docker;
+mod git;
+mod known;
+mod machine;
+mod orphans;
+mod personal;
+mod process;
+mod programs;
+mod projects;
+mod recheck;
+mod rest;
+mod time;
+mod worktrees;
+
+use std::path::{Path, PathBuf};
+
+use freespace_scan::{DirId, ScanOptions, Tree, scan};
+use freespace_verdict::{Doubt, Evidence, Verdict, judge};
+use serde::Serialize;
+
+pub use catalog::{Catalog, CatalogError, Topic};
+pub use docker::{DockerStatus, Resource, prune_build_cache};
+pub use git::{WorktreeOrigin, forget_worktree, worktree_origin};
+pub use machine::{App, Machine, OpenPath};
+pub use recheck::recheck;
+pub use worktrees::{Unsaved, unsaved};
+
+/// Anything smaller is noise, including what is left after inner candidates are taken out.
+const SMALLEST: u64 = 1_000_000;
+/// Days after which a program or project counts as abandoned.
+const LONG_UNUSED: u32 = 90;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Worktree,
+    Known,
+    ProjectDependencies,
+    Docker,
+    Personal,
+    Orphan,
+    Project,
+    Program,
+    /// Data of an installed program.
+    AppData,
+    /// The system and remains that belong to nothing else.
+    System,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Location {
+    Path(PathBuf),
+    Docker(docker::Resource),
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Candidate {
+    pub kind: Kind,
+    pub name: String,
+    pub location: Location,
+    /// Set when the kind alone does not tell what it holds.
+    pub topic: Option<Topic>,
+    /// Space it takes, without files that have to be saved first.
+    pub allocated: u64,
+    /// The part certain to come back; the rest may be shared with other files.
+    /// Measured only for safe candidates, because it is slow.
+    pub exclusive: Option<u64>,
+    /// Newest write inside, in seconds since the Unix epoch.
+    pub modified: Option<i64>,
+    pub evidence: Evidence,
+    #[serde(flatten)]
+    pub verdict: Verdict,
+}
+
+impl Candidate {
+    fn new(kind: Kind, name: String, location: Location, evidence: Evidence) -> Self {
+        let verdict = judge(&evidence);
+        Self {
+            kind,
+            name,
+            location,
+            topic: None,
+            allocated: 0,
+            exclusive: None,
+            modified: None,
+            evidence,
+            verdict,
+        }
+    }
+
+    fn in_tree(kind: Kind, name: String, tree: &Tree, id: DirId, mut evidence: Evidence) -> Self {
+        let dir = tree.dir(id);
+        if dir.incomplete {
+            evidence.doubts.push(Doubt::NotFullyRead);
+        }
+        Self {
+            allocated: dir.allocated,
+            modified: dir.modified,
+            ..Self::new(kind, name, Location::Path(tree.path(id)), evidence)
+        }
+    }
+
+    pub fn path(&self) -> Option<&Path> {
+        match &self.location {
+            Location::Path(path) => Some(path),
+            Location::Docker(_) => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DeadWorktrees {
+    pub repository: PathBuf,
+    pub missing: Vec<PathBuf>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Report {
+    pub candidates: Vec<Candidate>,
+    /// Git still lists these worktrees although their folders are gone.
+    pub dead_worktrees: Vec<DeadWorktrees>,
+    pub docker: DockerStatus,
+}
+
+/// Where this program keeps its history and saved files.
+pub fn data_dir(home: &Path) -> PathBuf {
+    home.join(if cfg!(target_os = "macos") {
+        "Library/Application Support/Free Space"
+    } else if cfg!(windows) {
+        "AppData/Local/Free Space"
+    } else {
+        ".local/share/free-space"
+    })
+}
+
+/// The whole disk, or only the home folder when [`Machine::disk_used`] is not set.
+pub fn scan_root(machine: &Machine) -> (&Path, ScanOptions) {
+    let mut options = if machine.full_access {
+        // Cloud folders may start downloads even when they may be opened.
+        ScanOptions {
+            exclude: vec![
+                data_dir(&machine.home),
+                machine.home.join("Library/CloudStorage"),
+            ],
+            ..ScanOptions::default()
+        }
+    } else {
+        scan_options(&machine.home)
+    };
+    if machine.disk_used.is_none() {
+        return (&machine.home, options);
+    }
+    // The first holds the same files again, the rest are other disks and devices.
+    options
+        .exclude
+        .extend(["/System", "/Volumes", "/dev"].map(PathBuf::from));
+    (Path::new("/"), options)
+}
+
+/// Leaves out private data of other apps and cloud folders. Opening them would show
+/// macOS permission prompts or start downloads.
+pub fn scan_options(home: &Path) -> ScanOptions {
+    ScanOptions {
+        exclude: [
+            "Containers",
+            "Group Containers",
+            "Mobile Documents",
+            "CloudStorage",
+        ]
+        .map(|name| home.join("Library").join(name))
+        .into_iter()
+        .chain([data_dir(home)])
+        .collect(),
+        exclude_suffixes: [".photoslibrary", ".musiclibrary", ".tvlibrary"]
+            .map(Into::into)
+            .to_vec(),
+        ..ScanOptions::default()
+    }
+}
+
+/// What [`analyse_with`] is about to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    /// Asks git, Docker and the list of running programs about each candidate.
+    Checking,
+    /// Finds out how much space is certain to come back.
+    Measuring,
+}
+
+pub fn analyse(tree: &Tree, machine: &Machine, catalog: &Catalog) -> Report {
+    analyse_with(tree, machine, catalog, &mut |_| {})
+}
+
+/// Earlier detectors know more about a folder, so they win over later ones.
+pub fn analyse_with(
+    tree: &Tree,
+    machine: &Machine,
+    catalog: &Catalog,
+    announce: &mut dyn FnMut(Phase),
+) -> Report {
+    announce(Phase::Checking);
+    let docker = docker::find(machine);
+    let mut candidates = vec![];
+    for found in [
+        worktrees::find(tree, machine),
+        known::find(tree, machine, catalog),
+        deps::find(tree, machine),
+        projects::find(tree, machine),
+        personal::find(tree, machine),
+        orphans::find(tree, machine, catalog),
+        programs::find(tree, machine),
+        rest::caches(tree, machine),
+        rest::app_data(tree, machine),
+        rest::places(tree, machine),
+    ] {
+        add_without_overlap(&mut candidates, found);
+    }
+    announce(Phase::Measuring);
+    for candidate in &mut candidates {
+        measure_exclusive(candidate);
+    }
+    if let Some(store) = &docker.store {
+        take_out(&mut candidates, store, &docker.candidates);
+    }
+    candidates.extend(docker.candidates);
+    if let Some(used) = machine.disk_used {
+        candidates.push(rest::unexplained(&candidates, used, machine.full_access));
+    }
+    candidates.sort_by_key(|c| std::cmp::Reverse(c.allocated));
+    Report {
+        candidates,
+        dead_worktrees: worktrees::dead(tree),
+        docker: docker.status,
+    }
+}
+
+/// Docker keeps everything in one big file, which was already counted as a folder.
+fn take_out(candidates: &mut [Candidate], store: &Path, inside: &[Candidate]) {
+    let holder = candidates
+        .iter_mut()
+        .filter(|c| c.path().is_some_and(|p| store.starts_with(p)))
+        .max_by_key(|c| c.path().map(|p| p.components().count()));
+    if let Some(holder) = holder {
+        let bytes = inside.iter().map(|c| c.allocated).sum();
+        holder.allocated = holder.allocated.saturating_sub(bytes);
+    }
+}
+
+fn measure_exclusive(candidate: &mut Candidate) {
+    let Some(path) = candidate.path() else { return };
+    if !matches!(candidate.verdict, Verdict::Safe { .. }) {
+        return;
+    }
+    // The folder may disappear after the first scan. The size then stays unmeasured.
+    let options = ScanOptions {
+        exclusive: true,
+        ..ScanOptions::default()
+    };
+    let measured = scan(path, &options).ok().map(|tree| tree.total().exclusive);
+    candidate.exclusive = measured.map(|bytes| bytes.min(candidate.allocated));
+}
+
+/// Drops candidates inside accepted ones and stops outer ones from counting inner ones twice.
+fn add_without_overlap(accepted: &mut Vec<Candidate>, found: Vec<Candidate>) {
+    for mut candidate in found {
+        let Some(path) = candidate.path().map(Path::to_path_buf) else {
+            continue;
+        };
+        let mut inside = false;
+        for other in accepted.iter() {
+            let Some(other_path) = other.path() else {
+                continue;
+            };
+            if path.starts_with(other_path) {
+                inside = true;
+            } else if other_path.starts_with(&path) {
+                candidate.allocated = candidate.allocated.saturating_sub(other.allocated);
+            }
+        }
+        if !inside && candidate.allocated >= SMALLEST {
+            accepted.push(candidate);
+        }
+    }
+}
+
+/// Inside or equal to a rebuildable folder of `root`.
+fn is_in_rebuildable(root: &Path, relative: &Path) -> bool {
+    relative
+        .ancestors()
+        .filter(|a| !a.as_os_str().is_empty())
+        .any(|a| is_rebuildable(&root.join(a)))
+}
+
+/// Folders that tools recreate from files kept elsewhere.
+fn is_rebuildable(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    matches!(
+        name,
+        "node_modules" | ".venv" | "venv" | "__pycache__" | ".next" | ".nuxt" | ".svelte-kit" | ".turbo"
+            | ".parcel-cache" | ".pytest_cache" | ".mypy_cache" | ".ruff_cache" | ".tox" | ".DS_Store"
+            | "next-env.d.ts"
+    ) || [".pyc", ".tsbuildinfo", ".egg-info"].iter().any(|s| name.ends_with(s))
+        // Cargo and others mark disposable folders with this file.
+        || path.join("CACHEDIR.TAG").is_file()
+}

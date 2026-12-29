@@ -1,0 +1,270 @@
+use std::{
+    collections::HashSet,
+    env, fs, io,
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use freespace_scan::space;
+use freespace_verdict::Usage;
+
+/// A file or working directory held by a running program.
+#[derive(Debug, Clone)]
+pub struct OpenPath {
+    pub path: PathBuf,
+    pub program: String,
+}
+
+/// A desktop application.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct App {
+    /// As the user sees it, such as `Pi Roam`.
+    pub name: String,
+    pub path: PathBuf,
+    /// Such as `com.google.Chrome`.
+    pub id: Option<String>,
+}
+
+/// Facts about this computer that do not come from the scanned tree.
+#[derive(Debug, Clone)]
+pub struct Machine {
+    pub home: PathBuf,
+    /// Seconds since the Unix epoch.
+    pub now: i64,
+    /// Names of installed programs: lowercase letters and digits only.
+    pub programs: HashSet<String>,
+    pub apps: Vec<App>,
+    /// Files and working directories of running programs, `None` when unknown.
+    pub open: Option<Vec<OpenPath>>,
+    pub check_docker: bool,
+    /// Used space of the whole disk. `None` limits the scan to the home folder.
+    pub disk_used: Option<u64>,
+    /// The user let this program read data of other programs.
+    pub full_access: bool,
+}
+
+impl Machine {
+    /// Reads the facts for the current user.
+    ///
+    /// # Errors
+    /// Fails when `home` does not exist.
+    pub fn current(home: &Path) -> io::Result<Self> {
+        let home = fs::canonicalize(home)?;
+        let apps = installed_apps(&home);
+        Ok(Self {
+            now: now(),
+            programs: installed_programs(&home, &apps),
+            apps: apps
+                .iter()
+                .filter(|a| a.extension().is_some_and(|e| e == "app" || e == "desktop"))
+                .filter_map(|a| {
+                    Some(App {
+                        name: a.file_stem()?.to_string_lossy().into_owned(),
+                        id: bundle_identifier(a),
+                        path: a.clone(),
+                    })
+                })
+                .collect(),
+            open: open_paths(),
+            check_docker: true,
+            disk_used: is_main_home(&home)
+                .then(|| space(&home).map(|s| s.total - s.free))
+                .transpose()?,
+            full_access: has_full_access(&home),
+            home,
+        })
+    }
+
+    pub fn usage(&self, path: &Path) -> Usage {
+        match &self.open {
+            None => Usage::NotChecked,
+            Some(open) => {
+                let mut by: Vec<String> = open
+                    .iter()
+                    .filter(|o| o.path.starts_with(path))
+                    .map(|o| o.program.clone())
+                    .collect();
+                by.sort();
+                by.dedup();
+                if by.is_empty() {
+                    Usage::Idle
+                } else {
+                    Usage::InUse { by }
+                }
+            }
+        }
+    }
+
+    /// Reads again what changes from minute to minute.
+    pub fn refresh(&mut self) {
+        self.now = now();
+        self.open = open_paths();
+    }
+
+    /// Full days since `time`. A time in the future counts as today.
+    pub(crate) fn days_since(&self, time: i64) -> u32 {
+        u32::try_from((self.now - time) / 86_400).unwrap_or(0)
+    }
+
+    pub(crate) fn has_program(&self, name: &str) -> bool {
+        self.programs.contains(&normalise(name))
+    }
+}
+
+/// A home folder in its usual place. Any other one, such as in a test, is looked at alone.
+fn is_main_home(home: &Path) -> bool {
+    cfg!(target_os = "macos") && home.parent() == Some(Path::new("/Users"))
+}
+
+/// Tries a file that macOS opens only for programs with Full Disk Access. The attempt
+/// shows no prompt and puts this program on the list in System Settings.
+fn has_full_access(home: &Path) -> bool {
+    let guarded = home.join("Library/Application Support/com.apple.TCC/TCC.db");
+    !cfg!(target_os = "macos") || fs::File::open(guarded).is_ok()
+}
+
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// First word of a name: `pi` for both `Pi` and `Pi Roam.app`.
+pub(crate) fn first_word(name: &str) -> String {
+    name.split(|c: char| !c.is_alphanumeric())
+        .find(|w| !w.is_empty())
+        .unwrap_or_default()
+        .to_lowercase()
+}
+
+pub(crate) fn normalise(name: &str) -> String {
+    name.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+fn names_in(dir: &Path) -> Vec<PathBuf> {
+    // A missing or unreadable program folder simply adds no names. The effect is
+    // a question to the user, never an automatic removal.
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .collect()
+}
+
+fn installed_apps(home: &Path) -> Vec<PathBuf> {
+    let mut apps = vec![];
+    for dir in [
+        PathBuf::from("/Applications"),
+        "/System/Applications".into(),
+        "/usr/share/applications".into(),
+        home.join("Applications"),
+        home.join(".local/share/applications"),
+    ] {
+        for path in names_in(&dir) {
+            if path.extension().is_none() {
+                apps.extend(names_in(&path));
+            }
+            apps.push(path);
+        }
+    }
+    apps
+}
+
+fn installed_programs(home: &Path, apps: &[PathBuf]) -> HashSet<String> {
+    // An app started from the desktop gets a short PATH, so add the usual places.
+    let mut bins: Vec<PathBuf> = env::var_os("PATH")
+        .map(|p| env::split_paths(&p).collect())
+        .unwrap_or_default();
+    bins.extend(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"].map(PathBuf::from));
+    bins.extend(
+        [
+            ".local/bin",
+            ".cargo/bin",
+            ".bun/bin",
+            ".deno/bin",
+            ".dotnet",
+            ".volta/bin",
+            "go/bin",
+        ]
+        .map(|p| home.join(p)),
+    );
+    bins.extend(
+        names_in(&home.join(".nvm/versions/node"))
+            .into_iter()
+            .map(|p| p.join("bin")),
+    );
+
+    let identifiers: Vec<String> = apps
+        .iter()
+        .filter_map(|app| bundle_identifier(app))
+        .flat_map(|id| {
+            // `com.google.Chrome` owns folders named after itself and after `Google`.
+            let mut names: Vec<_> = id.split('.').skip(1).map(normalise).collect();
+            names.push(normalise(&id));
+            names
+        })
+        .collect();
+    bins.iter()
+        .flat_map(|dir| names_in(dir))
+        .chain(apps.iter().cloned())
+        .filter_map(|p| p.file_stem().map(|n| normalise(&n.to_string_lossy())))
+        .chain(identifiers)
+        .filter(|n| !n.is_empty())
+        .collect()
+}
+
+/// `None` for anything that is not a macOS application.
+fn bundle_identifier(app: &Path) -> Option<String> {
+    let info = plist::Value::from_file(app.join("Contents/Info.plist")).ok()?;
+    Some(
+        info.as_dictionary()?
+            .get("CFBundleIdentifier")?
+            .as_string()?
+            .to_owned(),
+    )
+}
+
+/// Every file the user's processes have open, with their working directories,
+/// executables and loaded libraries.
+#[cfg(target_os = "macos")]
+fn open_paths() -> Option<Vec<OpenPath>> {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt, process::Command, time::Duration};
+
+    // The exit code is non-zero whenever any process could not be read, so it says
+    // nothing about the rest. An empty list does mean failure.
+    let (_, out) = crate::process::output(
+        Command::new("/usr/sbin/lsof")
+            .args(["-w", "-n", "-P", "-F", "pcn"])
+            .env("LC_ALL", "en_US.UTF-8")
+            .current_dir("/"),
+        Duration::from_secs(20),
+    )
+    .ok()?;
+    let own = std::process::id().to_string();
+    let (mut is_own, mut program) = (false, String::new());
+    let mut paths = vec![];
+    for line in out.split(|b| *b == b'\n') {
+        match line.split_first() {
+            Some((b'p', pid)) => is_own = pid == own.as_bytes(),
+            Some((b'c', name)) => program = String::from_utf8_lossy(name).into_owned(),
+            Some((b'n', path)) if !is_own && path.starts_with(b"/") => {
+                paths.push(OpenPath {
+                    path: OsStr::from_bytes(path).into(),
+                    program: program.clone(),
+                });
+            }
+            _ => {}
+        }
+    }
+    (!paths.is_empty()).then_some(paths)
+}
+
+/// Not implemented yet. Unknown usage keeps every candidate out of "safe".
+#[cfg(not(target_os = "macos"))]
+fn open_paths() -> Option<Vec<OpenPath>> {
+    None
+}

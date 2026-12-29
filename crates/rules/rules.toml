@@ -1,0 +1,207 @@
+# Known folders, relative to the home directory. The first existing path wins.
+#   restore = "automatic" or a command; leave out when the content cannot come back
+#   topic   = what it holds, see `Topic`; leave out for packages
+#   cost    = why the user should decide even though it can be restored
+
+[[known]]
+name = "Pakiety Pythona (uv)"
+paths = [".cache/uv", "AppData/Local/uv/cache"]
+restore = "automatic"
+
+[[known]]
+name = "Pakiety Pythona (pip)"
+paths = ["Library/Caches/pip", ".cache/pip", "AppData/Local/pip/Cache"]
+restore = "automatic"
+
+[[known]]
+name = "Pakiety npm"
+paths = [".npm/_cacache", "AppData/Local/npm-cache/_cacache"]
+restore = "automatic"
+
+[[known]]
+name = "Pakiety Bun"
+paths = [".bun/install/cache"]
+restore = "automatic"
+
+[[known]]
+name = "Pakiety Yarn"
+paths = ["Library/Caches/Yarn", ".cache/yarn", "AppData/Local/Yarn/Cache"]
+restore = "automatic"
+
+[[known]]
+name = "Pakiety Rusta"
+paths = [".cargo/registry"]
+restore = "automatic"
+
+[[known]]
+name = "Moduły Go"
+paths = ["go/pkg/mod"]
+restore = "automatic"
+
+[[known]]
+name = "Cache budowania Go"
+paths = ["Library/Caches/go-build", ".cache/go-build", "AppData/Local/go-build"]
+restore = "automatic"
+
+[[known]]
+name = "Pakiety Gradle"
+paths = [".gradle/caches"]
+restore = "automatic"
+
+[[known]]
+name = "Pakiety NuGet"
+paths = [".nuget/packages"]
+restore = "automatic"
+
+[[known]]
+name = "Pobrane pliki Homebrew"
+paths = ["Library/Caches/Homebrew"]
+restore = "automatic"
+
+[[known]]
+name = "Środowiska pre-commit"
+paths = [".cache/pre-commit"]
+restore = "automatic"
+
+[[known]]
+name = "Pliki budowania Xcode"
+paths = ["Library/Developer/Xcode/DerivedData"]
+restore = "automatic"
+
+[[known]]
+name = "Przeglądarki Playwright"
+paths = ["Library/Caches/ms-playwright", ".cache/ms-playwright", "AppData/Local/ms-playwright"]
+restore = "npx playwright install"
+
+[[known]]
+name = "Przeglądarki Puppeteer"
+paths = [".cache/puppeteer"]
+restore = "npx puppeteer browsers install"
+
+[[known]]
+name = "Środowiska uruchomieniowe Codex"
+paths = [".cache/codex-runtimes"]
+restore = "automatic"
+
+[[known]]
+name = "Biblioteki Maven"
+paths = [".m2/repository"]
+restore = "automatic"
+cost = "mogą tu być biblioteki zbudowane tylko na tym komputerze"
+
+[[known]]
+name = "Modele Hugging Face"
+topic = "models"
+paths = [".cache/huggingface/hub"]
+restore = "automatic"
+cost = "modele pobierają się długo, a część mogła zniknąć z internetu"
+
+[[known]]
+name = "Modele PyTorch"
+topic = "models"
+paths = [".cache/torch"]
+restore = "automatic"
+cost = "modele pobierają się długo"
+
+[[known]]
+name = "Modele Ollama"
+topic = "models"
+paths = [".ollama/models"]
+restore = "automatic"
+cost = "modele pobierają się długo"
+
+[[known]]
+name = "Wersje Rusta"
+topic = "tools"
+paths = [".rustup/toolchains"]
+restore = "rustup toolchain install stable"
+cost = "bez nich nie zbudujesz projektów w Ruście"
+
+[[known]]
+name = "Historia Claude Code"
+topic = "history"
+paths = [".claude/projects"]
+
+[[known]]
+name = "Historia Codex"
+topic = "history"
+paths = [".codex/sessions"]
+
+[[known]]
+name = "Maszyna wirtualna Colima"
+topic = "containers"
+paths = [".colima"]
+
+[[known]]
+name = "Cache Chrome"
+topic = "caches"
+paths = ["Library/Caches/Google/Chrome"]
+restore = "automatic"
+
+[[known]]
+name = "Cache Firefoksa"
+topic = "caches"
+paths = ["Library/Caches/Firefox"]
+restore = "automatic"
+
+[[known]]
+name = "Cache programów JetBrains"
+topic = "caches"
+paths = ["Library/Caches/JetBrains"]
+restore = "automatic"
+cost = "jest tu też lokalna historia zmian w plikach"
+
+[[known]]
+name = "Kopie zapasowe iPhone'a i iPada"
+topic = "phone_backups"
+paths = ["Library/Application Support/MobileSync/Backup"]
+
+[[known]]
+name = "Kosz"
+topic = "trash"
+paths = [".Trash"]
+
+[[known]]
+name = "Poczta"
+topic = "mail"
+paths = ["Library/Mail"]
+
+[[known]]
+name = "Wiadomości i załączniki"
+topic = "mail"
+paths = ["Library/Messages"]
+
+[[known]]
+name = "Biblioteka Zdjęć"
+topic = "photos"
+paths = ["Pictures/Photos Library.photoslibrary"]
+
+[owners]
+# Dot-folders that are never reported: keys, settings and system data.
+protected = [
+  ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".config", ".local", ".docker", ".password-store",
+  ".Trash", "free-space", ".cups", ".cert", ".zsh_sessions", ".oh-my-zsh", ".cache",
+  # Inside Library/Application Support
+  "Caches", "default_ckAssets", "Free Space",
+]
+
+# Dot-folders whose owner has a different name. Any one match means it is installed.
+[owners.aliases]
+".aspnet" = ["dotnet"]
+".templateengine" = ["dotnet"]
+".nuget" = ["dotnet"]
+".idea" = ["pycharm", "intellijidea", "webstorm", "goland", "rustrover", "clion", "phpstorm", "datagrip", "rider"]
+".hf-cli" = ["hf"]
+".swiftpm" = ["swift"]
+".matplotlib" = ["python3"]
+".redhat" = ["visualstudiocode", "code", "cursor"]
+".vscode" = ["visualstudiocode", "code"]
+".rustup" = ["rustup"]
+".mongodb" = ["mongosh", "mongod", "mongodbcompass"]
+".m2" = ["mvn"]
+".nvm" = ["node"]
+".pnpm-state" = ["pnpm"]
+".next" = ["node"]
+"cycles" = ["blender"]
+"Docker Desktop" = ["docker"]
+"Code" = ["visualstudiocode", "code"]

@@ -1,0 +1,27 @@
+name: Bug report
+description: Something behaves differently than it should
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead. If something was judged safe and should not have been, say so first.
+    validations: {required: true}
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+    validations: {required: true}
+  - type: input
+    id: version
+    attributes:
+      label: Version and system
+      placeholder: 0.1.0, macOS 15.2, Apple silicon
+    validations: {required: true}
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence for the item
+      description: The matching part of `freespace scan --json`. Remove private names and paths first.
+      render: json

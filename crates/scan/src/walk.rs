@@ -1,0 +1,329 @@
+use std::{
+    collections::HashSet,
+    fs, io,
+    num::NonZeroUsize,
+    path::{Path, PathBuf},
+    sync::{
+        Condvar, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
+    thread,
+};
+
+use crate::{
+    class::Class,
+    list::{Buffer, Entry, Kind, list},
+    tree::{Dir, DirId, LargeFile, Markers, Tree},
+};
+
+#[derive(Debug, Clone)]
+pub struct ScanOptions {
+    /// Absolute paths that must not be opened, such as other apps' private data.
+    pub exclude: Vec<PathBuf>,
+    /// Directory name suffixes that must not be opened, such as `.photoslibrary`.
+    pub exclude_suffixes: Vec<String>,
+    /// Files at least this big are listed in [`Tree::large_files`].
+    pub large_file: u64,
+    /// Also find out how much space is shared with other files. Twice as slow.
+    pub exclusive: bool,
+}
+
+impl Default for ScanOptions {
+    fn default() -> Self {
+        Self {
+            exclude: vec![],
+            exclude_suffixes: vec![],
+            large_file: 100_000_000,
+            exclusive: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkipReason {
+    Excluded,
+    OtherVolume,
+    CloudOnly,
+    Unreadable(io::ErrorKind),
+}
+
+#[derive(Debug, Clone)]
+pub struct Skipped {
+    pub path: PathBuf,
+    pub reason: SkipReason,
+}
+
+/// Running totals, readable from another thread during a scan.
+#[derive(Debug, Default)]
+pub struct Progress {
+    files: AtomicU64,
+    bytes: AtomicU64,
+}
+
+impl Progress {
+    pub fn files(&self) -> u64 {
+        self.files.load(Ordering::Relaxed)
+    }
+
+    pub fn bytes(&self) -> u64 {
+        self.bytes.load(Ordering::Relaxed)
+    }
+}
+
+struct State {
+    todo: Vec<(DirId, PathBuf)>,
+    dirs: Vec<Dir>,
+    large_files: Vec<LargeFile>,
+    skipped: Vec<Skipped>,
+    seen_inodes: HashSet<(u64, u64)>,
+    busy: usize,
+}
+
+struct Shared<'a> {
+    state: Mutex<State>,
+    changed: Condvar,
+    options: &'a ScanOptions,
+    progress: &'a Progress,
+    device: Option<u64>,
+}
+
+impl Shared<'_> {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Walks everything below `root`.
+///
+/// # Errors
+/// Fails when `root` itself cannot be read. Problems further down are listed in
+/// [`Tree::skipped`] and mark the affected directories as incomplete.
+pub fn scan(root: &Path, options: &ScanOptions) -> io::Result<Tree> {
+    scan_with(root, options, &Progress::default())
+}
+
+/// Like [`scan`], and keeps `progress` up to date.
+///
+/// # Errors
+/// The same as for [`scan`].
+pub fn scan_with(root: &Path, options: &ScanOptions, progress: &Progress) -> io::Result<Tree> {
+    let root = fs::canonicalize(root)?;
+    fs::read_dir(&root)?;
+    let shared = Shared {
+        state: Mutex::new(State {
+            todo: vec![(DirId(0), root.clone())],
+            dirs: vec![empty_dir(root.clone().into_os_string(), None)],
+            large_files: vec![],
+            skipped: vec![],
+            seen_inodes: HashSet::new(),
+            busy: 0,
+        }),
+        changed: Condvar::new(),
+        options,
+        progress,
+        device: device_of(&root)?,
+    };
+    let workers = thread::available_parallelism().map_or(4, NonZeroUsize::get);
+    thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| work(&shared));
+        }
+    });
+    let state = shared
+        .state
+        .into_inner()
+        .unwrap_or_else(PoisonError::into_inner);
+    Ok(Tree::new(
+        root,
+        state.dirs,
+        state.large_files,
+        state.skipped,
+    ))
+}
+
+fn work(shared: &Shared<'_>) {
+    let mut buffer = Buffer::default();
+    let mut entries = vec![];
+    while let Some((id, path)) = next(shared) {
+        let result = list(&path, shared.options.exclusive, &mut buffer, &mut entries);
+        let found = sort_out(shared, id, &path, &mut entries);
+        record(shared, id, path, result.err(), found);
+    }
+}
+
+fn next(shared: &Shared<'_>) -> Option<(DirId, PathBuf)> {
+    let mut state = shared.lock();
+    loop {
+        if let Some(job) = state.todo.pop() {
+            state.busy += 1;
+            return Some(job);
+        }
+        if state.busy == 0 {
+            return None;
+        }
+        state = shared
+            .changed
+            .wait(state)
+            .unwrap_or_else(PoisonError::into_inner);
+    }
+}
+
+#[derive(Default)]
+struct Found {
+    markers: Markers,
+    allocated: u64,
+    exclusive: u64,
+    files: u64,
+    secrets: u32,
+    modified: Option<i64>,
+    classes: [u64; Class::COUNT],
+    /// Hard-linked files, counted under the lock so that each is counted once.
+    linked: Vec<((u64, u64), u64)>,
+    dirs: Vec<(Entry, PathBuf)>,
+    large_files: Vec<LargeFile>,
+    skipped: Vec<Skipped>,
+}
+
+fn sort_out(shared: &Shared<'_>, id: DirId, path: &Path, entries: &mut Vec<Entry>) -> Found {
+    let mut found = Found::default();
+    for entry in entries.drain(..) {
+        let is_dir = entry.kind != Kind::Other;
+        let marker = Markers::of(&entry.name, is_dir);
+        found.markers.add(marker);
+        if is_dir {
+            let child = path.join(&entry.name);
+            match skip_reason(shared, &child, &entry) {
+                Some(reason) => found.skipped.push(Skipped {
+                    path: child,
+                    reason,
+                }),
+                None => found.dirs.push((entry, child)),
+            }
+            continue;
+        }
+        found.files += 1;
+        found.secrets += u32::from(marker == Markers::SECRET);
+        found.exclusive += entry.exclusive;
+        if let Some(class) = Class::of(&entry.name) {
+            found.classes[class as usize] += entry.allocated;
+        }
+        match entry.shared_inode {
+            Some(inode) => found.linked.push((inode, entry.allocated)),
+            None => found.allocated += entry.allocated,
+        }
+        // Finder rewrites .DS_Store when a folder is merely viewed.
+        if entry.name != ".DS_Store" {
+            found.modified = found.modified.max(Some(entry.modified));
+        }
+        if entry.allocated >= shared.options.large_file {
+            found.large_files.push(LargeFile {
+                dir: id,
+                name: entry.name,
+                allocated: entry.allocated,
+                modified: entry.modified,
+            });
+        }
+    }
+    found
+}
+
+fn skip_reason(shared: &Shared<'_>, path: &Path, entry: &Entry) -> Option<SkipReason> {
+    let name = entry.name.to_string_lossy();
+    if shared.options.exclude.iter().any(|e| e == path)
+        || shared
+            .options
+            .exclude_suffixes
+            .iter()
+            .any(|s| name.ends_with(s.as_str()))
+    {
+        Some(SkipReason::Excluded)
+    } else if entry.kind == Kind::CloudDir {
+        Some(SkipReason::CloudOnly)
+    } else if entry.device != shared.device {
+        Some(SkipReason::OtherVolume)
+    } else {
+        None
+    }
+}
+
+fn record(
+    shared: &Shared<'_>,
+    id: DirId,
+    path: PathBuf,
+    error: Option<io::Error>,
+    mut found: Found,
+) {
+    let mut guard = shared.lock();
+    let state = &mut *guard;
+    for (inode, bytes) in found.linked {
+        if state.seen_inodes.insert(inode) {
+            found.allocated += bytes;
+        }
+    }
+    shared
+        .progress
+        .files
+        .fetch_add(found.files, Ordering::Relaxed);
+    shared
+        .progress
+        .bytes
+        .fetch_add(found.allocated, Ordering::Relaxed);
+    if let Some(error) = &error {
+        found.skipped.push(Skipped {
+            path,
+            reason: SkipReason::Unreadable(error.kind()),
+        });
+    }
+    let dir = &mut state.dirs[id.index()];
+    dir.markers = found.markers;
+    dir.allocated = found.allocated;
+    dir.exclusive = found.exclusive;
+    dir.files = found.files;
+    dir.secrets = found.secrets;
+    dir.modified = found.modified;
+    dir.classes = found.classes;
+    dir.incomplete = !found.skipped.is_empty();
+    state.skipped.append(&mut found.skipped);
+    state.large_files.append(&mut found.large_files);
+    for (entry, path) in found.dirs {
+        let child = DirId(state.dirs.len() as u32);
+        state.dirs.push(empty_dir(entry.name, Some(id)));
+        state.todo.push((child, path));
+    }
+    state.busy -= 1;
+    drop(guard);
+    shared.changed.notify_all();
+}
+
+fn empty_dir(name: std::ffi::OsString, parent: Option<DirId>) -> Dir {
+    Dir {
+        name,
+        parent,
+        markers: Markers::default(),
+        allocated: 0,
+        exclusive: 0,
+        files: 0,
+        modified: None,
+        secrets: 0,
+        incomplete: false,
+        classes: [0; Class::COUNT],
+    }
+}
+
+#[cfg(unix)]
+fn device_of(path: &Path) -> io::Result<Option<u64>> {
+    use std::os::unix::fs::MetadataExt;
+    // Entry listings report the 32-bit `dev_t`, so compare in the same width.
+    fs::metadata(path).map(|m| {
+        Some(if cfg!(target_os = "macos") {
+            m.dev() & 0xFFFF_FFFF
+        } else {
+            m.dev()
+        })
+    })
+}
+
+#[cfg(not(unix))]
+fn device_of(_path: &Path) -> io::Result<Option<u64>> {
+    Ok(None)
+}

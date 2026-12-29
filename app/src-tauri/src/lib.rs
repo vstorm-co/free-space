@@ -1,0 +1,101 @@
+//! The window. It shows what the core found and passes on what the user chose.
+//! The page never sends paths, only numbers of items from the last scan.
+
+mod session;
+
+use std::{path::PathBuf, sync::Arc};
+
+use freespace_scan::Space;
+use session::{Choice, CleanEvent, Failure, ScanEvent, ScanResult, Session, Summary};
+use tauri::{AppHandle, Manager, State, ipc::Channel};
+use tauri_plugin_opener::OpenerExt;
+
+type Shared<'a> = State<'a, Arc<Session>>;
+
+#[tauri::command]
+fn disk(session: Shared<'_>) -> Result<Space, Failure> {
+    session.disk()
+}
+
+#[tauri::command]
+async fn scan(session: Shared<'_>, events: Channel<ScanEvent>) -> Result<ScanResult, Failure> {
+    let session = Arc::clone(&session);
+    // A closed window cannot receive events. The scan is read-only and simply ends.
+    in_background(move || session.scan(&|e| drop(events.send(e)))).await
+}
+
+#[tauri::command]
+async fn clean(
+    session: Shared<'_>,
+    choice: Choice,
+    events: Channel<CleanEvent>,
+) -> Result<Summary, Failure> {
+    let session = Arc::clone(&session);
+    // A removal goes on without a window, and history records it.
+    in_background(move || session.clean(&choice, &|e| drop(events.send(e)))).await
+}
+
+/// Finishes the item in progress and leaves the rest alone.
+#[tauri::command]
+fn stop(session: Shared<'_>) {
+    session.stop();
+}
+
+#[tauri::command]
+fn reveal(app: AppHandle, session: Shared<'_>, scan: u32, id: usize) -> Result<(), Failure> {
+    show(&app, session.path_of(scan, id)?)
+}
+
+#[tauri::command]
+fn reveal_kept(app: AppHandle, session: Shared<'_>) -> Result<(), Failure> {
+    show(&app, session.kept_dir())
+}
+
+/// Full Disk Access can only be given by hand, in System Settings.
+#[tauri::command]
+fn open_access(app: AppHandle) -> Result<(), Failure> {
+    app.opener()
+        .open_url(
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
+            None::<&str>,
+        )
+        .map_err(Failure::other)
+}
+
+fn show(app: &AppHandle, path: PathBuf) -> Result<(), Failure> {
+    app.opener()
+        .reveal_item_in_dir(path)
+        .map_err(Failure::other)
+}
+
+async fn in_background<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, Failure> + Send + 'static,
+) -> Result<T, Failure> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(Failure::other)?
+}
+
+/// Opens the window and returns when the user quits.
+///
+/// # Errors
+/// Fails when the window cannot be created.
+pub fn run() -> tauri::Result<()> {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let home = app.path().home_dir()?;
+            app.manage(Arc::new(Session::new(home)));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            disk,
+            scan,
+            clean,
+            stop,
+            reveal,
+            reveal_kept,
+            open_access
+        ])
+        .run(tauri::generate_context!())
+}

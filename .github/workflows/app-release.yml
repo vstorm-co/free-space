@@ -1,0 +1,197 @@
+# Attaches installers to a published release. How to cut one and which secrets
+# it reads: docs/releasing.md.
+name: App release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag on main
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.release.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {fetch-depth: 0, persist-credentials: false}
+      - id: release
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Expected a tag like v1.2.3"; exit 1; }
+          commit=$(git rev-parse --verify "$TAG^{commit}")
+          git merge-base --is-ancestor "$commit" origin/main
+          git checkout --quiet "$commit"
+          python3 scripts/check_version.py "${TAG#v}"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+  desktop:
+    needs: resolve
+    environment: apps-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-latest, target: aarch64-apple-darwin}
+          - {os: macos-15-intel, target: x86_64-apple-darwin}
+          - {os: windows-latest, target: x86_64-pc-windows-msvc}
+          - {os: ubuntu-latest, target: x86_64-unknown-linux-gnu}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions: {contents: write}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: "${{ needs.resolve.outputs.commit }}", persist-credentials: false}
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev
+      - shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add '${{ matrix.target }}'
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with: {package_json_file: app/package.json}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: {node-version: 24, package-manager-cache: false}
+      - run: pnpm install --frozen-lockfile
+        working-directory: app
+
+      - name: Require Apple signing and notarization
+        if: runner.os == 'macOS' && vars.MACOS_SIGNING_ENABLED == 'true'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          delimiter=$(uuidgen)
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_TEAM_ID APPLE_ID APPLE_PASSWORD; do
+            [ -n "${!name}" ] || { echo "::error::macOS signing is enabled but $name is missing in apps-release"; exit 1; }
+            printf '%s<<%s\n%s\n%s\n' "$name" "$delimiter" "${!name}" "$delimiter" >> "$GITHUB_ENV"
+          done
+      - name: Fall back to an ad-hoc signature
+        if: runner.os == 'macOS' && vars.MACOS_SIGNING_ENABLED != 'true'
+        run: |
+          echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
+          echo "::warning::Not signed by Apple's rules: macOS will refuse the first launch. See docs/releasing.md."
+
+      - name: Require Azure Artifact Signing
+        if: runner.os == 'Windows' && vars.WINDOWS_SIGNING_ENABLED == 'true'
+        shell: bash
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+        run: |
+          set -euo pipefail
+          for name in AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET ENDPOINT ACCOUNT PROFILE; do
+            [ -n "${!name}" ] || { echo "::error::Windows signing is enabled but $name is missing in apps-release"; exit 1; }
+          done
+          cargo install artifact-signing-cli --version 0.12.0 --locked
+          # Tauri calls this for the program and for each installer around it.
+          jq -n --arg e "$ENDPOINT" --arg a "$ACCOUNT" --arg c "$PROFILE" \
+            '{bundle: {windows: {signCommand: {cmd: "artifact-signing-cli", args: ["-e", $e, "-a", $a, "-c", $c, "%1"]}}}}' \
+            > app/src-tauri/tauri.signing.conf.json
+          for name in AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET; do
+            printf '%s=%s\n' "$name" "${!name}" >> "$GITHUB_ENV"
+          done
+      - name: Say that Windows packages are unsigned
+        if: runner.os == 'Windows' && vars.WINDOWS_SIGNING_ENABLED != 'true'
+        shell: bash
+        run: |
+          echo '{}' > app/src-tauri/tauri.signing.conf.json
+          echo "::warning::Windows installers are not signed: SmartScreen will warn. See docs/releasing.md."
+
+      - name: Build
+        shell: bash
+        working-directory: app
+        run: pnpm tauri build --ci --target '${{ matrix.target }}' ${{ runner.os == 'Windows' && '--config src-tauri/tauri.signing.conf.json' || '' }} -- --locked
+
+      - name: Verify the Windows signatures
+        if: runner.os == 'Windows' && vars.WINDOWS_SIGNING_ENABLED == 'true'
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem target/${{ matrix.target }}/release/bundle -Recurse -Include *.exe, *.msi
+          foreach ($file in $files) {
+            $status = (Get-AuthenticodeSignature $file).Status
+            if ($status -ne 'Valid') { throw "$($file.Name): $status" }
+          }
+
+      # Tauri notarizes the app but only signs the disk image around it, so
+      # Gatekeeper rejects a downloaded image until Apple has notarized it too.
+      - name: Notarize and staple the disk image
+        if: runner.os == 'macOS' && vars.MACOS_SIGNING_ENABLED == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          dmg=$(ls target/'${{ matrix.target }}'/release/bundle/dmg/*.dmg)
+          credentials=(--apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID")
+          result=$(xcrun notarytool submit "$dmg" "${credentials[@]}" --wait --timeout 20m --output-format json) || true
+          if [ "$(jq -r '.status // empty' <<< "$result")" != Accepted ]; then
+            echo "::error::Apple did not accept $(basename "$dmg")"
+            id=$(jq -r '.id // empty' <<< "$result")
+            [ -z "$id" ] || xcrun notarytool log "$id" "${credentials[@]}" || true
+            exit 1
+          fi
+          xcrun stapler staple "$dmg"
+          spctl --assess --type open --context context:primary-signature -vv "$dmg"
+
+      # Names without a version let the docs link releases/latest/download/<name>.
+      - name: Attach the installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          out="$RUNNER_TEMP/out"; mkdir "$out"
+          bundle=target/'${{ matrix.target }}'/release/bundle
+          arch=$([ '${{ matrix.target }}' = aarch64-apple-darwin ] && echo arm64 || echo x64)
+          for file in "$bundle"/dmg/*.dmg; do cp "$file" "$out/FreeSpace-macos-$arch.dmg"; done
+          for file in "$bundle"/nsis/*.exe; do cp "$file" "$out/FreeSpace-windows-$arch-setup.exe"; done
+          for file in "$bundle"/msi/*.msi; do cp "$file" "$out/FreeSpace-windows-$arch.msi"; done
+          for file in "$bundle"/deb/*.deb; do cp "$file" "$out/FreeSpace-linux-$arch.deb"; done
+          for file in "$bundle"/rpm/*.rpm; do cp "$file" "$out/FreeSpace-linux-$arch.rpm"; done
+          for file in "$bundle"/appimage/*.AppImage; do cp "$file" "$out/FreeSpace-linux-$arch.AppImage"; done
+          gh release upload "$TAG" "$out"/* --clobber
+
+  checksums:
+    needs: desktop
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {contents: write}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          set -euo pipefail
+          mkdir files && cd files
+          gh release download "$TAG" --pattern 'FreeSpace-*'
+          sha256sum FreeSpace-* > SHA256SUMS
+          gh release upload "$TAG" SHA256SUMS --clobber

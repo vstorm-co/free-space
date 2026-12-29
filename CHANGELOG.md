@@ -1,0 +1,12 @@
+# Changelog
+
+## Unreleased
+
+### Added
+
+- Whole-disk scan that puts every used byte in one group: worktrees, package caches, project dependencies, Docker, programs, program data, photos, videos, downloads, leftovers and macOS.
+- Verdicts with evidence: safe, decide, keep.
+- Docker containers, volumes, images and build cache, listed separately.
+- Removal of safe items with a second check, saved files, a journal and recovery after an interruption.
+- Window with a ring and one list, in light and dark.
+- `freespace` command: `scan`, `clean`, `history`.

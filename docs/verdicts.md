@@ -1,0 +1,36 @@
+# How verdicts are made
+
+One rule stands above the others: **missing evidence never means safe.** A check that failed or could not be done turns an item into a question.
+
+An item is safe when all of this is true:
+
+1. It is a known kind.
+2. A command, or the program that made it, brings it back.
+3. No running program uses it.
+4. There is no sign of work that exists only there.
+
+## Worktrees
+
+A git worktree is safe when it has no changes and no untracked files, its commit is on a remote branch, nothing changed in it for 2 days and no program has it open. Unsaved changes, commits that exist only there, a merge in progress or a lock mean it stays. Submodules, other repositories inside and commits known only to a local branch make it a question.
+
+Git does not report ignored files, so Free Space looks for them itself. Files that cannot be recreated, such as `.env`, are [saved before removal](removal.md).
+
+## Dependencies
+
+`node_modules`, `.venv` and Rust `target` folders are considered when their project has not changed for 21 days. They are safe when a lock file, or `Cargo.toml` for Rust, says how to bring them back.
+
+## Packages and caches
+
+These come from a [list of known folders](https://github.com/vstorm-co/free-space/blob/main/crates/rules/rules.toml) with the program that owns each one. A cache in use stays. One that is expensive to download again, such as AI models, is a question.
+
+## Folders with a dot, and other leftovers
+
+Programs leave folders like `.something` behind when they are removed. Free Space looks for an owner among installed programs, commands and package managers. Not finding one is weak evidence, so a leftover is always a question. If the name resembles an installed program or one of your projects, it says which. Folders such as `.ssh`, `.gnupg` and `.aws` are never offered.
+
+## Programs and projects
+
+Last use of a program is the newest of what Spotlight recorded and the dates of its settings and caches. For a project it is the last change or commit. After 90 days both become a question; before that they stay.
+
+## Your own files
+
+Photos, videos, music, documents, archives and downloads are always your decision. A folder belongs to a group when most of what fills it is of that kind.
