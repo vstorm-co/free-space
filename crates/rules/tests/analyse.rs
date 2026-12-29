@@ -493,3 +493,17 @@ fn a_program_nobody_opens_is_a_question() {
         [Hold::UsedLately { days: 10 }]
     );
 }
+
+#[test]
+fn programs_in_the_home_folder_are_programs() {
+    let mut home = Home::new();
+    home.write("Applications/Editor.app/Contents/data", 150_000_000);
+    home.apps.push(App {
+        name: "Editor".into(),
+        path: home.path.join("Applications/Editor.app"),
+        id: None,
+    });
+    let report = home.report(0);
+    assert_eq!(only(&report, Kind::Program).name, "Editor");
+    assert!(!report.candidates.iter().any(|c| c.kind == Kind::Personal));
+}
