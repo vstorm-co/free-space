@@ -17,7 +17,7 @@
   <path class="line" d="M270 58C390 58 420 58 540 58M270 158C390 158 420 58 540 58M270 258C390 258 420 58 540 58"/>
   <path class="line" stroke-dasharray="3 7" d="M270 58C390 58 420 158 540 158M270 158H540M270 258C390 258 420 158 540 158M270 258H540"/>
   <g transform="translate(540 20)">
-    <rect class="safe" width="420" height="76" rx="16"/><text class="v on" x="24" y="33">Safe</text><text class="small on" x="24" y="57">Three times yes, with proof. Removed when you confirm.</text>
+    <rect class="safe" width="420" height="76" rx="16"/><text class="v on" x="24" y="33">Safe</text><text class="small on" x="24" y="57">Three times yes, with proof. Goes when you agree.</text>
     <rect class="ask" y="100" width="420" height="76" rx="16"/><text class="v" x="24" y="133">You decide</text><text class="small deep" x="24" y="157">Any doubt or failed check. Goes only to the Trash.</text>
     <rect class="keep" y="200" width="420" height="76" rx="16"/><text class="v" x="24" y="233">Stays</text><text class="small" x="24" y="257">In use, or holds work that exists nowhere else.</text>
   </g>
