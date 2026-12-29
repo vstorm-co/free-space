@@ -3,6 +3,7 @@
 
 mod icons;
 mod session;
+mod trash;
 
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
@@ -34,6 +35,29 @@ async fn clean(
     let session = Arc::clone(&session);
     // A removal goes on without a window, and history records it.
     in_background(move || session.clean(&choice, &|e| drop(events.send(e)))).await
+}
+
+/// Moves items the user decided on to the Trash of the system.
+#[tauri::command]
+async fn discard(
+    session: Shared<'_>,
+    choice: Choice,
+    events: Channel<CleanEvent>,
+) -> Result<Summary, Failure> {
+    let session = Arc::clone(&session);
+    in_background(move || session.trash(&choice, &mut trash::put, &|e| drop(events.send(e)))).await
+}
+
+#[tauri::command]
+fn open_trash(app: AppHandle) -> Result<(), Failure> {
+    let trash = app
+        .path()
+        .home_dir()
+        .map_err(Failure::other)?
+        .join(".Trash");
+    app.opener()
+        .open_path(trash.to_string_lossy(), None::<&str>)
+        .map_err(Failure::other)
 }
 
 /// Item id to a picture of the program behind it.
@@ -107,6 +131,8 @@ pub fn run() -> tauri::Result<()> {
             disk,
             scan,
             clean,
+            discard,
+            open_trash,
             stop,
             reveal,
             reveal_kept,

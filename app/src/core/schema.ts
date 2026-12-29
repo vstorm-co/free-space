@@ -56,6 +56,8 @@ const item = z
     id: z.number(),
     /** A single file, not a folder. */
     file: z.boolean(),
+    /** The user may move it to the Trash. */
+    trash: z.boolean(),
     kind: z.enum([
       "worktree",
       "known",
@@ -114,7 +116,9 @@ export const scanResultSchema = z.object({
   recovered: z.array(
     z.object({
       name: z.string(),
-      stage: z.enum(["started", "put_back", "deleting", "done", "interrupted"]).nullable(),
+      stage: z
+        .enum(["started", "put_back", "deleting", "done", "trashed", "interrupted"])
+        .nullable(),
     }),
   ),
 });

@@ -27,6 +27,9 @@ pub struct Entry {
     pub worktree: Option<WorktreeOrigin>,
     /// Relative paths moved to the kept folder before removal.
     pub saved: Vec<PathBuf>,
+    /// Moved to the Trash instead of being deleted.
+    #[serde(default)]
+    pub to_trash: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,6 +41,8 @@ pub enum Stage {
     /// Deletion has begun; the only way is forward.
     Deleting,
     Done,
+    /// In the Trash, unless the user has emptied it.
+    Trashed,
     /// Docker was asked and the answer was lost.
     Interrupted,
 }

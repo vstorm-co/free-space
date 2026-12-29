@@ -44,6 +44,12 @@ const SHAPES = {
   computer:
     "M4 3.9h12c.7 0 1.2.5 1.2 1.2v7c0 .7-.5 1.2-1.2 1.2H4c-.7 0-1.2-.5-1.2-1.2v-7c0-.7.5-1.2 1.2-1.2zM7 16.6h6M10 13.3v3.3",
   lock: "M5.7 8.8h8.6c.6 0 1.1.5 1.1 1.1v5.8c0 .6-.5 1.1-1.1 1.1H5.7c-.6 0-1.1-.5-1.1-1.1V9.9c0-.6.5-1.1 1.1-1.1zM6.9 8.6V6.2a3.1 3.1 0 0 1 6.2 0v2.4",
+  cards:
+    "M7.2 5.8h7.6c.7 0 1.2.5 1.2 1.2v8.6c0 .7-.5 1.2-1.2 1.2H7.2c-.7 0-1.2-.5-1.2-1.2V7c0-.7.5-1.2 1.2-1.2zM4 13.4V4.6c0-.7.5-1.2 1.2-1.2h7.4",
+  check: "M4.5 10.6l3.7 3.7 7.4-8.2",
+  left: "M16 10H4.4M9 5.2L4.2 10 9 14.8",
+  right: "M4 10h11.6M11 5.2l4.8 4.8-4.8 4.8",
+  undo: "M7.3 4.2L3.7 7.8l3.6 3.6M4 7.8h7.5a4.3 4.3 0 0 1 0 8.6H8",
   reveal:
     "M8.3 4.3H5.2c-.8 0-1.4.6-1.4 1.4v9.1c0 .8.6 1.4 1.4 1.4h9.1c.8 0 1.4-.6 1.4-1.4v-3.1M11.5 3.8h4.7v4.7M16 4l-6.7 6.7",
 } as const;
@@ -135,4 +141,18 @@ export function shapeOf(item: Item): Shape {
     default:
       return "folder";
   }
+}
+
+type ItemIconProps = { item: Item; src: string | undefined; className?: string };
+
+/** The real icon of a program, or a drawn one on a tile. */
+export function ItemIcon({ item, src, className = "" }: ItemIconProps) {
+  if (src) return <img src={src} alt="" draggable={false} className={`flex-none ${className}`} />;
+  return (
+    <span
+      className={`bg-soft dark:bg-line/60 grid flex-none place-items-center rounded-[28%] ${className}`}
+    >
+      <Icon shape={shapeOf(item)} className="stroke-ink size-1/2" />
+    </span>
+  );
 }

@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
@@ -21,6 +21,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   localStorage.clear();
 });
 
@@ -252,4 +253,81 @@ test("slices stay finite at the edges and motion comes to rest", () => {
   let value = 0;
   for (let i = 0; i < 200; i++) value = approach(value, 1, 0.15);
   expect(value).toBe(1);
+});
+
+async function sorting(api: Api) {
+  const user = await scanned(api);
+  await user.click(screen.getByRole("button", { name: "One by one" }));
+  await screen.findByText("Keep it or not?");
+  return user;
+}
+const top = () => screen.getByRole("heading", { level: 2 }).textContent;
+const demoName = (id: number) => demoResult.items[id]?.name;
+
+test("cards put things in the Trash only after a confirmation, and never delete", async () => {
+  const api = demoApi(0);
+  const clean = vi.spyOn(api, "clean");
+  const trash = vi.spyOn(api, "trash");
+  const user = await sorting(api);
+  expect(top()).toBe("holiday-film");
+  await user.click(screen.getByRole("button", { name: "Trash" }));
+  await waitFor(() => expect(top()).toBe("iPhone and iPad backups"));
+  await user.keyboard("{ArrowRight}");
+  await waitFor(() => expect(top()).toBe("Old Editor"));
+  await user.keyboard("{ArrowLeft}");
+  await waitFor(() => expect(top()).toBe("Hugging Face models"));
+  expect(trash).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: /^Finish/ }));
+  await screen.findByText("Move 2 items to the Trash?");
+  await user.click(screen.getByRole("button", { name: "Move to the Trash" }));
+  await screen.findByText(/^2 items in the Trash/);
+  // They still take up space, so the ring must not call it free.
+  expect(screen.getByText("GB in the Trash")).toBeDefined();
+  expect(trash.mock.calls[0]?.[1].map(demoName)).toEqual(["holiday-film", "Old Editor"]);
+  expect(clean).not.toHaveBeenCalled();
+});
+
+test("a card can be dragged or flicked, and a small move is not an answer", async () => {
+  // A made-up pointer cannot be captured.
+  vi.spyOn(Element.prototype, "setPointerCapture").mockImplementation(() => {});
+  await sorting(demoApi(0));
+  const drag = (way: number) => {
+    const card = screen.getByRole("heading", { level: 2 }).closest("li");
+    if (!card) throw new Error("no card");
+    fireEvent.pointerDown(card, { clientX: 300, button: 0 });
+    fireEvent.pointerMove(card, { clientX: 300 + way });
+    fireEvent.pointerUp(card, { clientX: 300 + way });
+  };
+  drag(-30);
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  expect(top()).toBe("holiday-film");
+  drag(-200);
+  await waitFor(() => expect(top()).toBe("iPhone and iPad backups"));
+  expect(screen.getByText(/1 item for the Trash/)).toBeDefined();
+  drag(60);
+  await waitFor(() => expect(top()).toBe("Old Editor"));
+  expect(screen.getByText(/1 item for the Trash/)).toBeDefined();
+});
+
+test("answers can be undone and survive a visit to the list, which keeps its own choice", async () => {
+  const api = demoApi(0);
+  const clean = vi.spyOn(api, "clean");
+  const user = await sorting(api);
+  await user.keyboard("{ArrowLeft}");
+  await waitFor(() => expect(top()).toBe("iPhone and iPad backups"));
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(top()).toBe("holiday-film");
+  await user.keyboard("{ArrowLeft}");
+  await waitFor(() => expect(top()).toBe("iPhone and iPad backups"));
+  await user.click(screen.getByRole("button", { name: "Back to the list" }));
+  await user.click(screen.getByRole("button", { name: /^Free up/ }));
+  await user.click(screen.getByRole("button", { name: "Remove now" }));
+  await screen.findByText(/Done/);
+  expect(clean.mock.calls[0]?.[1].map(demoName)).not.toContain("holiday-film");
+});
+
+test("volumes and the photo library never become cards", () => {
+  const cards = demoResult.items.filter((item) => item.trash).map((item) => item.name);
+  expect(cards).not.toContain("shop_postgres");
+  expect(cards).not.toContain("Photos library");
 });
