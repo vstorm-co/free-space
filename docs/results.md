@@ -19,7 +19,8 @@ Click a group to see its items, and the arrow at the end of a row to show an ite
 
 Press **One by one** next to **You decide** to answer one question at a time, the biggest first.
 
-![A card pulled to the left, marked for the Trash](assets/cards.png){ .window }
+![A card pulled to the left, marked for the Trash](assets/cards.png#only-light){ .window }
+![A card pulled to the left, marked for the Trash](assets/cards-dark.png#only-dark){ .window }
 
 | Answer | Mouse | Keyboard |
 |---|---|---|

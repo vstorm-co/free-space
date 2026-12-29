@@ -9,7 +9,8 @@ Only items judged safe are deleted. They go for good, not to the Trash, because 
 
 What you pick with [the cards](results.md#one-by-one) is different: nobody can prove it safe, so it is only moved to the Trash. Something in use, or written to since the scan, stays where it is. The space comes back when you empty the Trash; until then, **Put Back** in Finder returns an item to its place.
 
-![The confirmation: how much will certainly come back and which files will be saved first](assets/confirm.png){ .window }
+![The confirmation: how much will certainly come back and which files will be saved first](assets/confirm.png#only-light){ .window }
+![The confirmation: how much will certainly come back and which files will be saved first](assets/confirm-dark.png#only-dark){ .window }
 
 For each item, in this order:
 

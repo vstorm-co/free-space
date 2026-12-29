@@ -14,6 +14,8 @@ An item is safe when all of this is true:
 3. No running program uses it.
 4. There is no sign of work that exists only there.
 
+![Three times yes is safe, a doubt is your decision, and what is in use stays](assets/verdicts.svg)
+
 ## Programs in use
 
 A folder is in use when a running program has a file open in it, works in it or was started from it. This is asked during the scan and twice more during a removal. Programs of other users are not visible.

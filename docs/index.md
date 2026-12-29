@@ -7,7 +7,8 @@ description: Free, open source disk cleaner for developers. Finds git worktrees 
 
 Free Space shows what fills your disk, why it is there, and what can safely go.
 
-![The window after a scan: a ring of everything on the disk, with the removable part in blue](assets/window.png){ .window }
+![A scan, the group of agent worktrees and a removal that frees 16.4 GB](assets/demo-light.gif#only-light){ .window }
+![A scan, the group of agent worktrees and a removal that frees 16.4 GB](assets/demo-dark.gif#only-dark){ .window }
 
 Free Space scans the whole disk and puts everything into a few groups. Blue ones can go: the program has proof that they can be restored and that nothing uses them. The rest is either your decision, with the reason written next to it, or something that should stay.
 
