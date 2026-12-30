@@ -1,15 +1,30 @@
-# Free Space
+---
+title: Disk cleaner for developers who run coding agents
+description: Free, open source disk cleaner for developers. Finds git worktrees of coding agents, caches, old node_modules and Docker data. Removes only what is proven safe.
+---
 
-See what fills your disk, why it is there, and what can safely go.
+# Disk cleaner for developers who run coding agents
 
-![The window after a scan: a ring of everything on the disk, with the removable part in blue](assets/window.png){ .window }
+Free Space shows what fills your disk, why it is there, and what can safely go.
+
+![A scan, the group of agent worktrees and a removal that frees 16.4 GB](assets/demo-light.gif#only-light){ .window }
+![A scan, the group of agent worktrees and a removal that frees 16.4 GB](assets/demo-dark.gif#only-dark){ .window }
 
 Free Space scans the whole disk and puts everything into a few groups. Blue ones can go: the program has proof that they can be restored and that nothing uses them. The rest is either your decision, with the reason written next to it, or something that should stay.
 
-It was made for computers that run coding agents, where worktrees, dependencies and containers pile up quickly. Photos, videos, downloads and programs you no longer open are grouped too.
+It was made for computers that run coding agents such as Claude Code, Codex and Cursor. Every task can leave a git worktree with its own dependencies and build files, and a few dozen of them [can take 80 GB](https://github.com/anthropics/claude-code/issues/63087). Free Space finds them, checks each one for work that is not pushed and saves files such as `.env` before anything goes.
+
+It is free, open source and works offline.
 
 [Install](install.md){ .md-button .md-button--primary }
 [How verdicts are made](verdicts.md){ .md-button }
+
+## What do you want to fix?
+
+- [Coding agents left worktrees everywhere](guides/worktrees.md)
+- [My Mac's disk is full](guides/mac-disk-full.md)
+- [Docker takes too much space](guides/docker.md)
+- [Old `node_modules`, `.venv` and `target` folders](guides/dependencies.md)
 
 ## What it finds
 

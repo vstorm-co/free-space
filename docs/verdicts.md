@@ -1,3 +1,8 @@
+---
+title: How Free Space decides what is safe to delete
+description: "The checks behind each verdict: restorable, not in use, no work that exists only there. Rules for git worktrees, dependencies, caches, programs and leftovers."
+---
+
 # How verdicts are made
 
 One rule stands above the others: **missing evidence never means safe.** A check that failed or could not be done turns an item into a question.
@@ -8,6 +13,8 @@ An item is safe when all of this is true:
 2. A command, or the program that made it, brings it back.
 3. No running program uses it.
 4. There is no sign of work that exists only there.
+
+![Three times yes is safe, a doubt is your decision, and what is in use stays](assets/verdicts.svg)
 
 ## Programs in use
 

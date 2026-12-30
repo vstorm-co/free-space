@@ -1,3 +1,8 @@
+---
+title: Install Free Space on macOS, Windows or Linux
+description: "Download Free Space or build it from source, and give it access to the whole disk on a Mac."
+---
+
 # Install
 
 ## Download

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 330" role="img" aria-label="Every item is asked three questions. Three times yes makes it safe, a doubt leaves the decision to you, and an item in use stays.">
+  <style>
+    text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #171a21; }
+    .small { font-size: 14px; fill: #5b6270; } .q { font-size: 16px; font-weight: 600; } .v { font-size: 19px; font-weight: 600; }
+    .box { fill: #f3f5f9; } .line { fill: none; stroke: #b9c4de; stroke-width: 2; }
+    .safe { fill: #2456e6; } .ask { fill: #b9c4de; } .keep { fill: #dfe2e8; } .on { fill: #fff; } .deep { fill: #2f3748; }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #f0f2f6; } .small { fill: #a3aaba; } .box { fill: #21252e; } .line { stroke: #4a5674; }
+      .safe { fill: #7ea0ff; } .ask { fill: #4a5674; } .keep { fill: #343a46; } .on { fill: #12151b; } .deep { fill: #dfe3ec; }
+    }
+  </style>
+  <g transform="translate(0 20)">
+    <rect class="box" width="270" height="76" rx="16"/><text class="q" x="22" y="33">Can it be restored?</text><text class="small" x="22" y="56">a remote, a registry, a lock file</text>
+    <rect class="box" y="100" width="270" height="76" rx="16"/><text class="q" x="22" y="133">Is it free of your work?</text><text class="small" x="22" y="156">changes, commits, databases</text>
+    <rect class="box" y="200" width="270" height="76" rx="16"/><text class="q" x="22" y="233">Is nothing using it?</text><text class="small" x="22" y="256">open files, containers, programs</text>
+  </g>
+  <path class="line" d="M270 58C390 58 420 58 540 58M270 158C390 158 420 58 540 58M270 258C390 258 420 58 540 58"/>
+  <path class="line" stroke-dasharray="3 7" d="M270 58C390 58 420 158 540 158M270 158H540M270 258C390 258 420 158 540 158M270 258H540"/>
+  <g transform="translate(540 20)">
+    <rect class="safe" width="420" height="76" rx="16"/><text class="v on" x="24" y="33">Safe</text><text class="small on" x="24" y="57">Three times yes, with proof. Goes when you agree.</text>
+    <rect class="ask" y="100" width="420" height="76" rx="16"/><text class="v" x="24" y="133">You decide</text><text class="small deep" x="24" y="157">Any doubt or failed check. Goes only to the Trash.</text>
+    <rect class="keep" y="200" width="420" height="76" rx="16"/><text class="v" x="24" y="233">Stays</text><text class="small" x="24" y="257">In use, or holds work that exists nowhere else.</text>
+  </g>
+</svg>

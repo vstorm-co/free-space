@@ -1,3 +1,8 @@
+---
+title: Command line disk cleaner for developers
+description: "Scan the disk, remove safe items and see the history from a terminal, with JSON output for scripts and coding agents."
+---
+
 # Command line
 
 The `freespace` command uses the same core as the window.

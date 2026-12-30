@@ -42,6 +42,10 @@ Dependencies point one way: `app` and `cli` use `clean`, `clean` uses `rules`, `
 - **New `Hold`, `Doubt`, `Kind` or `Topic`:** also `app/src/core/schema.ts`, `app/src/core/i18n`, `app/src/core/groups.ts` and `crates/cli/src/text.rs`. The page rejects answers it does not know.
 - **New system adapter:** open files in `crates/rules/src/machine.rs` (Linux: `proc.rs`), listing in `crates/scan/src/list`.
 
+## Docs site
+
+Guides in `docs/guides` answer one question each, the way people search for it, and start with a short answer. Every page has its own `title` and `description`. Say only what the app does today, link the source of every number, and update `docs/llms.txt` when a page is added. `overrides/main.html` makes the link preview and the structured data.
+
 ## Checks
 
 Run what the change touches; run all of it before a pull request.

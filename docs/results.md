@@ -1,3 +1,8 @@
+---
+title: Read the results of a scan
+description: "What the three groups mean, how to go through your own files one by one, and why the promised space is smaller than the size."
+---
+
 # Read the results
 
 The window has one list with three parts. The ring shows the same groups, in proportion to their size.
@@ -14,7 +19,8 @@ Click a group to see its items, and the arrow at the end of a row to show an ite
 
 Press **One by one** next to **You decide** to answer one question at a time, the biggest first.
 
-![A card pulled to the left, marked for the Trash](assets/cards.png){ .window }
+![A card pulled to the left, marked for the Trash](assets/cards.png#only-light){ .window }
+![A card pulled to the left, marked for the Trash](assets/cards-dark.png#only-dark){ .window }
 
 | Answer | Mouse | Keyboard |
 |---|---|---|
