@@ -25,6 +25,12 @@ export function slice(inner: number, outer: number, from: number, to: number): s
   ].join("");
 }
 
+/** Angle of the blue slice of the mark: the free share of the disk, or as in the logo while
+ * that is not known. Never so small or so big that one of the two slices disappears. */
+export function mark(free: number | null): number {
+  return (free === null ? 0.2022 : Math.max(0.02, Math.min(0.98, free))) * TAU;
+}
+
 /** Moves a slice away from the centre along its middle. */
 export function shift(distance: number, angle: number): string {
   return `translate(${(distance * Math.sin(angle)).toFixed(1)} ${(-distance * Math.cos(angle)).toFixed(1)})`;

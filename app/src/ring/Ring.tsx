@@ -1,5 +1,16 @@
 import { useEffect, useRef } from "react";
-import { approach, clamp, ease, INNER, OUTER, OUTER_KEEP, shift, slice, TAU } from "./geometry";
+import {
+  approach,
+  clamp,
+  ease,
+  INNER,
+  mark,
+  OUTER,
+  OUTER_KEEP,
+  shift,
+  slice,
+  TAU,
+} from "./geometry";
 
 export type Segment = {
   id: number;
@@ -14,6 +25,8 @@ export type Segment = {
 export type RingModel = {
   /** The mark of the app: a grey ring with a blue slice. */
   logo: boolean;
+  /** Share of the disk that is free, which the blue slice of the mark then shows. */
+  free: number | null;
   /** Share of the disk looked at so far, or `null` when not scanning. */
   progress: number | null;
   segments: Segment[];
@@ -33,11 +46,12 @@ type Props = {
   onPick: ((group: string) => void) | null;
 };
 
-const LOGO = 0.2022 * TAU;
 const COLOR = { safe: "ring-off", decide: "ring-ask", keep: "ring-keep" } as const;
 
 type Motion = {
   logo: number;
+  /** Angle of the blue slice of the mark. */
+  mark: number;
   sweep: number;
   reveal: number;
   merge: number;
@@ -51,6 +65,7 @@ export function Ring({ model, onHover, onPick }: Props) {
   const latest = useRef(model);
   const motion = useRef<Motion>({
     logo: 1,
+    mark: mark(model.free),
     sweep: 0,
     reveal: 0,
     merge: 0,
@@ -134,6 +149,8 @@ function advance(motion: Motion, model: RingModel, seconds: number, calm: boolea
     return next;
   };
   motion.logo = to(motion.logo, model.logo ? 1 : 0, 9);
+  // Keeps its size while it fades away.
+  if (model.logo) motion.mark = to(motion.mark, mark(model.free), 5);
   motion.sweep = to(motion.sweep, model.progress ?? 0, model.progress === null ? 9 : 4);
   motion.merge = to(motion.merge, model.merged ? 1 : 0, 4);
 
@@ -158,7 +175,7 @@ function advance(motion: Motion, model: RingModel, seconds: number, calm: boolea
 
 function draw(root: SVGGElement, motion: Motion, model: RingModel): void {
   const part = (name: string) => root.querySelector<SVGPathElement>(`[data-part="${name}"]`);
-  paint(part("logo-ring"), motion.logo, slice(INNER, OUTER, LOGO, TAU * 0.9999));
+  paint(part("logo-ring"), motion.logo, slice(INNER, OUTER, motion.mark, TAU * 0.9999));
   const sweep = Math.min(0.9999, motion.sweep) * TAU;
   paint(part("sweep"), sweep > 0.02 ? 1 : 0, slice(INNER, OUTER, 0, sweep));
 
@@ -194,7 +211,7 @@ function draw(root: SVGGElement, motion: Motion, model: RingModel): void {
   }
 
   const wedge =
-    motion.logo > 0.01 ? { size: LOGO, show: motion.logo } : { size: free, show: merge };
+    motion.logo > 0.01 ? { size: motion.mark, show: motion.logo } : { size: free, show: merge };
   const out = wedge.size > 0.01 ? wedge.show : 0;
   paint(part("wedge"), out, slice(INNER, OUTER, 0, wedge.size), shift(18 * out, wedge.size / 2));
 }
