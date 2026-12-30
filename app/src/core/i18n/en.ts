@@ -169,6 +169,7 @@ export const en = {
   refused: {
     gone: "It is gone or has changed since the scan",
     usedMeanwhile: "Something started using it, so it was put back",
+    binTooSmall: "It does not fit in the Recycle Bin, so it stayed",
     unexpectedPlace: "Not a plain folder inside your home folder",
     failed: (message: string) => `Error: ${message}`,
   },

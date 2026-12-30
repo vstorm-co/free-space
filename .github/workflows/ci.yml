@@ -72,7 +72,7 @@ jobs:
           foreach ($setting in @(@(1, 0), @(1000, 1))) {
             Set-ItemProperty $key MaxCapacity $setting[0] -Type DWord
             Set-ItemProperty $key NukeOnDelete $setting[1] -Type DWord
-            cargo test -p freespace-app --lib --locked -- --ignored what_the_recycle_bin_cannot_take_stays
+            cargo test -p freespace-app --lib --locked -- --ignored --no-capture what_the_recycle_bin windows_alone
             if ($LASTEXITCODE) { exit 1 }
           }
 

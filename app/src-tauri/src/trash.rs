@@ -35,25 +35,100 @@ pub(crate) use recycle_bin::put;
 
 #[cfg(windows)]
 mod recycle_bin {
-    use std::{cell::Cell, io, path::Path, rc::Rc};
+    use std::{cell::Cell, fs, io, path::Path, rc::Rc};
+
+    use freespace_scan::space;
 
     use windows::{
         Win32::{
             Foundation::E_ABORT,
-            System::Com::{
-                CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-                CoUninitialize,
+            Storage::FileSystem::{GetVolumeNameForVolumeMountPointW, GetVolumePathNameW},
+            System::{
+                Com::{
+                    CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+                    CoUninitialize,
+                },
+                Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
             },
             UI::Shell::{
-                FOF_ALLOWUNDO, FOF_NO_UI, FOFX_EARLYFAILURE, FOFX_RECYCLEONDELETE, FileOperation,
-                IFileOperation, IFileOperationProgressSink, IFileOperationProgressSink_Impl,
-                IShellItem, SHCreateItemFromParsingName, TSF_DELETE_RECYCLE_IF_POSSIBLE,
+                FOF_ALLOWUNDO, FOF_NO_UI, FOF_WANTNUKEWARNING, FOFX_EARLYFAILURE,
+                FOFX_RECYCLEONDELETE, FileOperation, IFileOperation, IFileOperationProgressSink,
+                IFileOperationProgressSink_Impl, IShellItem, SHCreateItemFromParsingName,
+                TSF_DELETE_RECYCLE_IF_POSSIBLE,
             },
         },
         core::{HRESULT, HSTRING, PCWSTR, Ref, Result, implement},
     };
 
+    /// Windows deletes for good what its Recycle Bin cannot take: things that are too big,
+    /// and disks without one. For a single file it does not even say so before it starts,
+    /// so the size is compared here first.
     pub(crate) fn put(path: &Path) -> io::Result<()> {
+        if size(path)? >= capacity(path)? {
+            return Err(io::ErrorKind::QuotaExceeded.into());
+        }
+        recycle(path)
+    }
+
+    fn size(path: &Path) -> io::Result<u64> {
+        let meta = fs::symlink_metadata(path)?;
+        if !meta.is_dir() {
+            return Ok(meta.len());
+        }
+        let mut total = 0;
+        for entry in fs::read_dir(path)? {
+            total += size(&entry?.path())?;
+        }
+        Ok(total)
+    }
+
+    /// Bytes that the Recycle Bin of this disk holds, 0 when it is turned off.
+    fn capacity(path: &Path) -> io::Result<u64> {
+        let (mut root, mut volume) = ([0; 1024], [0; 64]);
+        // SAFETY: the texts end with a zero and the buffers outlive the calls.
+        unsafe {
+            GetVolumePathNameW(&HSTRING::from(path.as_os_str()), &mut root)?;
+            GetVolumeNameForVolumeMountPointW(PCWSTR(root.as_ptr()), &mut volume)?;
+        }
+        // `\\?\Volume{…}\`
+        let volume = String::from_utf16_lossy(&volume);
+        let id = volume
+            .split_once("Volume")
+            .and_then(|(_, rest)| rest.split_once('\\'))
+            .map(|(id, _)| id)
+            .ok_or_else(|| io::Error::other("unknown disk"))?;
+        if setting(id, "NukeOnDelete").is_some_and(|off| off != 0) {
+            return Ok(0);
+        }
+        Ok(match setting(id, "MaxCapacity") {
+            Some(megabytes) => u64::from(megabytes) * 1024 * 1024,
+            // Windows picks at least this much until the user sets something else.
+            None => space(path)?.total / 20,
+        })
+    }
+
+    fn setting(volume: &str, name: &str) -> Option<u32> {
+        let key = format!(
+            r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{volume}"
+        );
+        let (mut value, mut length) = (0_u32, 4_u32);
+        // SAFETY: `value` has the four bytes that `length` promises.
+        let result = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                &HSTRING::from(key),
+                &HSTRING::from(name),
+                RRF_RT_REG_DWORD,
+                None,
+                Some((&raw mut value).cast()),
+                Some(&raw mut length),
+            )
+        };
+        result.is_ok().then_some(value)
+    }
+
+    /// Should the size have been judged wrong, Windows asks the user instead of deleting.
+    pub(super) fn recycle(path: &Path) -> io::Result<()> {
         let _com = Com::start()?;
         let in_bin = Rc::new(Cell::new(false));
         let guard: IFileOperationProgressSink = OnlyRecycle {
@@ -67,7 +142,11 @@ mod recycle_bin {
                 SHCreateItemFromParsingName(&HSTRING::from(path.as_os_str()), None)?;
             let operation: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
             operation.SetOperationFlags(
-                FOF_NO_UI | FOF_ALLOWUNDO | FOFX_EARLYFAILURE | FOFX_RECYCLEONDELETE,
+                FOF_NO_UI
+                    | FOF_WANTNUKEWARNING
+                    | FOF_ALLOWUNDO
+                    | FOFX_EARLYFAILURE
+                    | FOFX_RECYCLEONDELETE,
             )?;
             operation.DeleteItem(&item, &guard)?;
             operation.PerformOperations()?;
@@ -98,8 +177,7 @@ mod recycle_bin {
         }
     }
 
-    /// Windows deletes for good what the Recycle Bin cannot take: things that are too big,
-    /// and disks without one. It says so before it starts, which is the time to stop it.
+    /// Stops the operation when Windows says beforehand that it would delete for good.
     #[implement(IFileOperationProgressSink)]
     struct OnlyRecycle {
         in_bin: Rc<Cell<bool>>,
@@ -257,5 +335,21 @@ mod tests {
             "{results:?}"
         );
         assert!(results.iter().all(Result::is_err), "{results:?}");
+    }
+
+    /// The same without looking at the size first. A question to the user stays open here,
+    /// because nobody answers it.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "needs a Recycle Bin that takes nothing"]
+    fn windows_alone_does_not_delete_it_without_asking() {
+        let (_place, paths) = made_up();
+        for path in paths {
+            let (done, result) = std::sync::mpsc::channel();
+            let given = path.clone();
+            std::thread::spawn(move || done.send(recycle_bin::recycle(&given)));
+            let result = result.recv_timeout(std::time::Duration::from_secs(15));
+            assert!(path.exists(), "{result:?}");
+        }
     }
 }

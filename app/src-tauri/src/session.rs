@@ -160,6 +160,8 @@ pub(crate) enum Reason {
     },
     UsedMeanwhile,
     UnexpectedPlace,
+    /// The Recycle Bin of Windows cannot hold it, so it would be deleted for good.
+    BinTooSmall,
     Failed {
         message: String,
     },
@@ -172,6 +174,7 @@ impl From<Refusal> for Reason {
             Refusal::NoLongerSafe(verdict) => Self::NoLongerSafe { verdict },
             Refusal::UsedMeanwhile => Self::UsedMeanwhile,
             Refusal::UnexpectedPlace => Self::UnexpectedPlace,
+            Refusal::Failed(e) if e.kind() == io::ErrorKind::QuotaExceeded => Self::BinTooSmall,
             Refusal::Failed(e) => Self::Failed {
                 message: e.to_string(),
             },

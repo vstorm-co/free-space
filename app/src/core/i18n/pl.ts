@@ -168,6 +168,7 @@ export const pl: Words = {
   refused: {
     gone: "Już tego nie ma albo zmieniło się od skanu",
     usedMeanwhile: "Coś zaczęło tego używać, więc wróciło na miejsce",
+    binTooSmall: "Nie mieści się w Koszu, więc zostaje na miejscu",
     unexpectedPlace: "To nie jest zwykły folder w katalogu domowym",
     failed: (message) => `Błąd: ${message}`,
   },
