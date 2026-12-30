@@ -87,6 +87,8 @@ function hold(h: Hold): string {
       return "Wróci po restarcie albo gdy zamkniesz duże programy";
     case "part_of_system":
       return "Część systemu";
+    case "outside_home":
+      return "Poza katalogiem domowym, więc tylko to pokazuję";
     case "many_small_pieces":
       return "Wiele drobnych plików, z których żaden nie zajmuje dużo";
   }

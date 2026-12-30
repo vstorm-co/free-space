@@ -36,7 +36,7 @@ No. There is no telemetry, no account and no update check. It works offline.
 
 ## Which systems does it work on?
 
-macOS 12 or newer, Windows and Linux. On Windows and Linux it looks at the home folder only. [What works where](index.md#what-works-where) lists the differences.
+macOS 12 or newer, Windows and Linux. It scans the disk that holds your home folder. On Windows and Linux it only shows what is outside the home folder and never removes it. [What works where](index.md#what-works-where) lists the differences.
 
 ## How much does it cost?
 

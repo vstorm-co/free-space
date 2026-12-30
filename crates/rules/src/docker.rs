@@ -252,8 +252,12 @@ fn mounted(out: &str) -> Option<Vec<Running>> {
         .collect()
 }
 
-/// `None` when Docker keeps its data outside the home folder.
+/// Where Docker keeps its data, `None` when that is not known.
 fn store(host: &str, home: &Path) -> Option<PathBuf> {
+    if cfg!(target_os = "linux") {
+        // Can be read only by the administrator.
+        return Some("/var/lib/docker".into());
+    }
     if !cfg!(target_os = "macos") {
         return None;
     }
@@ -518,7 +522,7 @@ mod tests {
             open: None,
             ask_about_files: false,
             check_docker: true,
-            disk_used: None,
+            disk: None,
             full_access: false,
             scratch: crate::Scratch::default(),
         };

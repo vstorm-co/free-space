@@ -268,6 +268,10 @@ fn hold(hold: &Hold) -> String {
             "używane niedawno, dni temu: {days}"
         ),
         Hold::PartOfSystem => say!("part of the system", "część systemu"),
+        Hold::OutsideHome => say!(
+            "outside the home folder, so it is only shown",
+            "poza katalogiem domowym, więc tylko to pokazuję"
+        ),
         Hold::ManySmallPieces => say!("many small files", "wiele drobnych plików"),
     }
 }

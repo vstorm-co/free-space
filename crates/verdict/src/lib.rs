@@ -50,6 +50,8 @@ pub enum Hold {
         days: u32,
     },
     PartOfSystem,
+    /// Somebody's folder in a place where this program never removes anything.
+    OutsideHome,
     /// The system gives the space back by itself, at the latest when it starts again.
     UntilRestart,
     /// What is left of a place after everything named in it.

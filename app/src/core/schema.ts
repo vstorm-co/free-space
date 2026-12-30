@@ -12,6 +12,7 @@ const hold = z.discriminatedUnion("code", [
   z.object({ code: z.literal("belongs_to_program"), program: z.string() }),
   z.object({ code: z.literal("used_lately"), days: z.number() }),
   z.object({ code: z.literal("part_of_system") }),
+  z.object({ code: z.literal("outside_home") }),
   z.object({ code: z.literal("until_restart") }),
   z.object({ code: z.literal("many_small_pieces") }),
 ]);

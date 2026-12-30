@@ -29,6 +29,7 @@ use std::{
 };
 
 use crate::{
+    Disk,
     docker::{self, Running},
     machine::OpenPath,
 };
@@ -377,6 +378,47 @@ fn mounts(info: &[u8]) -> Option<Vec<Mount>> {
         .collect()
 }
 
+/// The disk that holds `home`, without what is mounted there from elsewhere. `None` when
+/// the system does not tell what is mounted.
+pub(crate) fn disk_around(home: &Path) -> Option<Disk> {
+    disk_in(&mounts(&fs::read("/proc/self/mountinfo").ok()?)?, home)
+}
+
+fn disk_in(mounts: &[Mount], home: &Path) -> Option<Disk> {
+    let holder = |path: &Path| {
+        mounts
+            .iter()
+            .filter(|m| path.starts_with(&m.point))
+            // The last of equally long ones covers the earlier ones.
+            .max_by_key(|m| m.point.components().count())
+    };
+    let own = holder(home)?;
+    // Btrfs keeps the system and the home folders in two parts of one disk.
+    let system = holder(Path::new("/")).filter(|system| system.device == own.device);
+    let root = system.unwrap_or(own).point.clone();
+    let volumes: Vec<_> = (own.point != root)
+        .then(|| own.point.clone())
+        .into_iter()
+        .collect();
+    // The same files under a second name, which would count twice.
+    let original = system
+        .filter(|_| own.point != root)
+        .and_then(|system| Some(join(&root, own.root.strip_prefix(&system.root).ok()?)));
+    let exclude = mounts
+        .iter()
+        .filter(|m| m.device == own.device && m.point != root && m.point != own.point)
+        .map(|m| m.point.clone())
+        .chain(original)
+        .collect();
+    Some(Disk {
+        used: 0,
+        exclude,
+        volumes,
+        system: system.map(|_| root.clone()),
+        root,
+    })
+}
+
 /// With `hidepid` some processes, even of this user, are missing without a trace.
 fn shows_every_process(mounts: &[Mount]) -> bool {
     mounts
@@ -640,6 +682,46 @@ mod tests {
         for end in ["/home/me/films", "/home/me/app/films"] {
             assert!(open.iter().any(|o| o.path == Path::new(end)), "{end}");
         }
+    }
+
+    #[test]
+    fn the_scan_covers_the_disk_with_the_home_folder() {
+        let disk = |lines: &[&str]| disk_in(&info(lines), Path::new("/home/me")).unwrap();
+        let paths = |paths: &[&str]| paths.iter().map(PathBuf::from).collect::<Vec<_>>();
+
+        let one = disk(&[
+            "28 1 8:1 / / rw - ext4 /dev/sda1 rw",
+            "29 28 0:5 / /proc rw - proc proc rw",
+            "30 28 8:17 / /mnt/films rw - ext4 /dev/sdb1 rw",
+            "31 28 8:1 /home/me/app /srv/app rw - ext4 /dev/sda1 rw",
+        ]);
+        assert_eq!(one.root, Path::new("/"));
+        assert_eq!(one.system.as_deref(), Some(Path::new("/")));
+        assert!(one.volumes.is_empty());
+        assert_eq!(one.exclude, paths(&["/srv/app"]));
+
+        // Two parts of one disk share the free space.
+        let btrfs = disk(&[
+            "28 1 0:25 /root / rw - btrfs /dev/sda2 rw",
+            "30 28 0:25 /home /home rw - btrfs /dev/sda2 rw",
+        ]);
+        assert_eq!(btrfs.root, Path::new("/"));
+        assert_eq!(btrfs.volumes, paths(&["/home"]));
+        assert!(btrfs.exclude.is_empty());
+        let whole = disk(&[
+            "28 1 0:25 / / rw - btrfs /dev/sda2 rw",
+            "30 28 0:25 /@home /home rw - btrfs /dev/sda2 rw",
+        ]);
+        assert_eq!(whole.exclude, paths(&["/@home"]));
+
+        // Free space on the disk of the system would not help here.
+        let apart = disk(&[
+            "28 1 8:1 / / rw - ext4 /dev/sda1 rw",
+            "30 28 8:2 / /home rw - ext4 /dev/sda2 rw",
+        ]);
+        assert_eq!(apart.root, Path::new("/home"));
+        assert_eq!(apart.system, None);
+        assert!(apart.volumes.is_empty() && apart.exclude.is_empty());
     }
 
     #[test]

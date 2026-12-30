@@ -121,3 +121,50 @@ fn nothing_is_safe_while_a_container_runs_and_docker_does_not_answer() {
     docker(&["rm", "--force", &id]);
     assert_eq!((answers.as_str(), silent.as_str()), ("safe", "decide"));
 }
+
+/// Reads the real computer, so it prints only sums and no names from the home folder.
+#[cfg(any(windows, target_os = "linux"))]
+#[test]
+#[ignore = "scans the whole disk"]
+fn the_whole_disk_adds_up_and_only_the_home_folder_is_offered() {
+    let start = std::time::Instant::now();
+    let out = Command::new(env!("CARGO_BIN_EXE_freespace"))
+        .args(["scan", "--json", "--no-docker"])
+        .output()
+        .unwrap();
+    let took = start.elapsed();
+    assert!(out.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let home = std::path::Path::new(json["home"].as_str().unwrap());
+    let number = |value: &serde_json::Value| value.as_u64().unwrap();
+    let used = number(&json["disk"]["total"]) - number(&json["disk"]["free"]);
+
+    let (mut sum, mut outside) = (0, vec![]);
+    for candidate in json["candidates"].as_array().unwrap() {
+        let size = number(&candidate["allocated"]);
+        sum += size;
+        let Some(path) = candidate["location"]["path"].as_str() else {
+            continue;
+        };
+        if !std::path::Path::new(path).starts_with(home) {
+            assert_eq!(candidate["verdict"], "keep", "{path}");
+            println!("{:>6} MB  {path}", size / 1_000_000);
+            outside.push(path);
+        }
+    }
+    println!(
+        "{} files in {took:?}, used {} MB, listed {} MB, no access to {} folders",
+        json["scanned_files"],
+        used / 1_000_000,
+        sum / 1_000_000,
+        json["unreadable"].as_array().unwrap().len()
+    );
+    let programs = if cfg!(windows) {
+        r"C:\Program Files"
+    } else {
+        "/usr"
+    };
+    assert!(outside.contains(&programs));
+    // Files change during the scan, and hard links on Windows count more than once.
+    assert!(sum.abs_diff(used) < used / 20, "listed {sum}, used {used}");
+}

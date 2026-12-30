@@ -5,10 +5,9 @@ use std::{
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
-use freespace_scan::space;
 use freespace_verdict::Usage;
 
-use crate::Scratch;
+use crate::{Disk, Scratch};
 
 #[cfg(target_os = "linux")]
 use crate::proc::open_paths;
@@ -56,11 +55,11 @@ pub struct Machine {
     /// Whether Docker may be asked: for what it stores, and for the folders its containers
     /// work on. Without the second answer their usage stays unknown.
     pub check_docker: bool,
-    /// Used space of the whole disk. `None` limits the scan to the home folder.
-    pub disk_used: Option<u64>,
+    /// The disk to scan. `None` limits the scan to the home folder.
+    pub disk: Option<Disk>,
     /// The user let this program read data of other programs.
     pub full_access: bool,
-    /// Set only together with [`Machine::disk_used`].
+    /// Set only together with [`Machine::disk`].
     pub scratch: Scratch,
 }
 
@@ -72,6 +71,7 @@ impl Machine {
     pub fn current(home: &Path, check_docker: bool) -> io::Result<Self> {
         let home = dunce::canonicalize(home)?;
         let apps = installed_apps(&home);
+        let disk = Disk::of(&home)?;
         Ok(Self {
             now: now(),
             programs: installed_programs(&home, &apps),
@@ -89,15 +89,13 @@ impl Machine {
             open: open_paths(check_docker),
             ask_about_files: cfg!(windows),
             check_docker,
-            disk_used: is_main_home(&home)
-                .then(|| space(&home).map(|s| s.total - s.free))
-                .transpose()?,
             full_access: has_full_access(&home),
-            scratch: if is_main_home(&home) {
+            scratch: if disk.is_some() {
                 Scratch::current()
             } else {
                 Scratch::default()
             },
+            disk,
             home,
         })
     }
@@ -164,11 +162,6 @@ fn is_name_of_program(path: &Path) -> bool {
                 .extension()
                 .is_some_and(|e| e == "app")
         })
-}
-
-/// A home folder in its usual place. Any other one, such as in a test, is looked at alone.
-fn is_main_home(home: &Path) -> bool {
-    cfg!(target_os = "macos") && home.parent() == Some(Path::new("/Users"))
 }
 
 /// Tries a file that macOS opens only for programs with Full Disk Access. The attempt

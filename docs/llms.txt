@@ -2,7 +2,7 @@
 
 > Free, open source disk cleaner for developers who run coding agents. It scans the disk, groups everything on it and removes only what it can prove safe: leftover git worktrees from Claude Code, Codex and Cursor, package caches, dependencies of old projects and Docker build cache.
 
-- Works on macOS 12 or newer, Windows and Linux. On Windows and Linux it scans the home folder only. On Windows it calls no folder safe while WSL 2 runs.
+- Works on macOS 12 or newer, Windows and Linux. It scans the disk that holds the home folder; other disks are left out. On Windows and Linux it only shows what is outside the home folder. On Windows it calls no folder safe while WSL 2 runs.
 - Desktop app and command line program (`freespace scan`, `freespace clean`, `freespace history`), written in Rust with Tauri 2.
 - License: Apache-2.0. No telemetry, no account, no network access.
 - A worktree is safe only when it has no changes, its commit is on a remote, nothing changed in it for 2 days and no program has it open. Ignored files such as `.env` are saved before removal.
