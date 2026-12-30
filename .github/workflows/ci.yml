@@ -54,7 +54,9 @@ jobs:
       # Not part of the usual tests, because it starts containers.
       - name: Folders used by real containers
         if: runner.os == 'Linux'
-        run: cargo test -p freespace-rules --test containers --locked -- --ignored
+        run: |
+          cargo test -p freespace-rules --test containers --locked -- --ignored
+          cargo test -p freespace-cli --test commands --locked -- --ignored
 
   # One stable name for the required check, whatever the matrix holds.
   test:
