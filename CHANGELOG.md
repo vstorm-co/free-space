@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0
 
 ### Added
 
@@ -12,3 +12,4 @@
 - Cards for the things only you can judge: pull left for the Trash, right to keep.
 - `freespace` command: `scan`, `clean`, `history`.
 - English and Polish, in the window and with `--language` on the command line.
+- Quitting during a removal finishes the item in progress and leaves the rest alone.

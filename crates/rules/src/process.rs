@@ -15,7 +15,13 @@ pub(crate) fn command(name: &str) -> Command {
     if cfg!(unix) {
         let own = env::var_os("PATH").unwrap_or_default();
         let extra = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
-        let all = env::split_paths(&own).chain(extra.map(PathBuf::from));
+        // Docker Desktop and OrbStack installed without an administrator's password.
+        let in_home = env::home_dir()
+            .into_iter()
+            .flat_map(|home| [".docker/bin", ".orbstack/bin"].map(|dir| home.join(dir)));
+        let all = env::split_paths(&own)
+            .chain(extra.map(PathBuf::from))
+            .chain(in_home);
         // Fails only when a folder name holds a colon. The plain `PATH` is used then.
         if let Ok(path) = env::join_paths(all) {
             command.env("PATH", path);
