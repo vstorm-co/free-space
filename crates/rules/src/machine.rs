@@ -201,7 +201,10 @@ fn installed_apps(home: &Path) -> Vec<PathBuf> {
         home.join("Applications"),
         home.join(".local/share/applications"),
         home.join(".local/share/flatpak/exports/share/applications"),
-    ] {
+    ]
+    .into_iter()
+    .chain(windows_programs(home))
+    {
         for path in names_in(&dir) {
             if path.extension().is_none() {
                 apps.extend(names_in(&path));
@@ -210,6 +213,30 @@ fn installed_apps(home: &Path) -> Vec<PathBuf> {
         }
     }
     apps
+}
+
+/// Folders with programs, the Start menu and links made by package managers.
+fn windows_programs(home: &Path) -> Vec<PathBuf> {
+    if !cfg!(windows) {
+        return vec![];
+    }
+    let shared = [
+        ("ProgramFiles", ""),
+        ("ProgramFiles(x86)", ""),
+        ("ProgramData", "Microsoft/Windows/Start Menu/Programs"),
+        ("ProgramData", "chocolatey/bin"),
+    ]
+    .into_iter()
+    .filter_map(|(name, inside)| Some(PathBuf::from(env::var_os(name)?).join(inside)));
+    let own = [
+        "AppData/Local/Programs",
+        "AppData/Local/Microsoft/WindowsApps",
+        "AppData/Roaming/Microsoft/Windows/Start Menu/Programs",
+        "scoop/apps",
+        "scoop/shims",
+    ]
+    .map(|path| home.join(path));
+    shared.chain(own).collect()
 }
 
 fn installed_programs(home: &Path, apps: &[PathBuf]) -> HashSet<String> {

@@ -13,7 +13,7 @@ use crate::{
 const SMALLEST: u64 = 50_000_000;
 
 /// Folders whose every child belongs to one program.
-const SHARED: [&str; 7] = [
+const SHARED: [&str; 10] = [
     "Library/Application Support",
     "Library/Containers",
     "Library/Group Containers",
@@ -21,6 +21,9 @@ const SHARED: [&str; 7] = [
     ".cache",
     ".var/app",
     "snap",
+    "AppData/Local",
+    "AppData/LocalLow",
+    "AppData/Roaming",
 ];
 
 /// Data of programs that are installed. Programs should clean it by themselves.
@@ -91,6 +94,7 @@ pub(crate) fn places(tree: &Tree, machine: &Machine) -> Vec<Candidate> {
     let in_home = own
         .chain([
             (machine.home.join("Library"), "Small program data"),
+            (machine.home.join("AppData"), "Small program data"),
             (machine.home.clone(), "Small files in the home folder"),
         ])
         .map(|(path, name)| (path, name, Hold::ManySmallPieces));

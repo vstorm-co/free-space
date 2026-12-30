@@ -27,6 +27,6 @@ If you quit during a removal, the item in progress is finished and the rest stay
 
 ## Saved files and history
 
-Both are in `~/Library/Application Support/Free Space`, on Linux in `~/.local/share/free-space`. After a removal, **Show saved files** opens the saved files. `freespace history` lists what was removed and the command that brings it back.
+Both are in `~/Library/Application Support/Free Space`, on Linux in `~/.local/share/free-space`, on Windows in `AppData\Local\Free Space`. After a removal, **Show saved files** opens the saved files. `freespace history` lists what was removed and the command that brings it back.
 
 Docker is asked to remove its own build cache; Free Space does not touch Docker's files.

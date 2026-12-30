@@ -6,7 +6,7 @@ use std::{
     fs,
     io::{BufRead, BufReader},
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Child, ChildStdout, Command, Stdio},
     time::{Duration, Instant},
 };
 
@@ -69,8 +69,13 @@ impl Home {
     }
 }
 
+const MAP: &str = "Add-Type -Assembly System.Core -ErrorAction SilentlyContinue; \
+    $s = [IO.File]::Open($p, 'Open', 'ReadWrite', 'ReadWrite'); \
+    $m = [IO.MemoryMappedFiles.MemoryMappedFile]::CreateFromFile($s, $null, 0, 'ReadWrite', $null, 'None', $false); \
+    $v = $m.CreateViewAccessor(); $m.Dispose(); $s.Dispose()";
+
 /// A program that waits until it is dropped.
-struct Running(Child);
+struct Running(Child, BufReader<ChildStdout>);
 
 impl Running {
     /// The program has to say something once it is ready.
@@ -84,12 +89,20 @@ impl Running {
         let mut out = BufReader::new(child.stdout.take().unwrap());
         out.read_line(&mut line).unwrap();
         assert!(line.contains("ready"), "{line}");
-        Self(child)
+        Self(child, out)
+    }
+
+    /// Lets the program go on and returns what it says.
+    fn answer(&mut self) -> String {
+        drop(self.0.stdin.take());
+        let mut line = String::new();
+        self.1.read_line(&mut line).unwrap();
+        line.trim().into()
     }
 
     fn script(home: &Home, text: &str) -> Self {
         let text = format!(
-            "$p = '{}'; {text}; 'ready'; $null = [Console]::In.ReadLine()",
+            "$ErrorActionPreference = 'Stop'; $p = '{}'; {text}; 'ready'; $null = [Console]::In.ReadLine()",
             home.blob().display()
         );
         Self::start(Command::new("powershell").args(["-NoProfile", "-Command", &text]))
@@ -130,14 +143,59 @@ fn a_file_open_for_one_program_only_holds_its_folder() {
     home.is_held_by(Running::script(&home, script), "powershell");
 }
 
+/// The one way of using a file that is not noticed, because nothing breaks.
 #[test]
-fn a_file_in_memory_holds_its_folder_after_it_was_closed() {
+fn a_program_keeps_a_file_in_memory_after_it_was_deleted() {
     let home = Home::with_cache();
-    let script = "Add-Type -Assembly System.Core -ErrorAction SilentlyContinue; \
-        $s = [IO.File]::Open($p, 'Open', 'ReadWrite', 'ReadWrite'); \
-        $m = [IO.MemoryMappedFiles.MemoryMappedFile]::CreateFromFile($s, $null, 0, 'ReadWrite', $null, 'None', $false); \
-        $v = $m.CreateViewAccessor(); $m.Dispose(); $s.Dispose()";
-    home.is_held_by(Running::script(&home, script), "powershell");
+    let mut running = Running::script(
+        &home,
+        &format!(
+            "{MAP}; 'ready'; $null = [Console]::In.ReadLine(); 'read ' + $v.ReadByte(11999999)"
+        ),
+    );
+    fs::remove_dir_all(home.cache()).unwrap();
+    assert_eq!(running.answer(), "read 1");
+}
+
+#[test]
+fn a_loaded_library_holds_its_folder() {
+    let home = Home::with_cache();
+    // The name does not matter to Windows.
+    let library = home.cache().join("library.node");
+    let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap());
+    fs::copy(system.join("System32").join("version.dll"), &library).unwrap();
+    let script = format!(
+        "Add-Type -Namespace N -Name K -MemberDefinition '[DllImport(\"kernel32\", CharSet = CharSet.Unicode)] public static extern IntPtr LoadLibrary(string p);'; \
+         if ([N.K]::LoadLibrary('{}') -eq 0) {{ throw 'not loaded' }}",
+        library.display()
+    );
+    home.is_held_by(Running::script(&home, &script), "powershell");
+}
+
+/// Prints how long it takes. A cache with many files must not run out of time.
+#[test]
+fn thousands_of_files_are_checked_quickly() {
+    let home = Home::with_cache();
+    for i in 0..20 {
+        let dir = home.cache().join(format!("many-{i}"));
+        fs::create_dir(&dir).unwrap();
+        for j in 0..1000 {
+            fs::write(dir.join(format!("{j}")), "text").unwrap();
+        }
+    }
+    let start = Instant::now();
+    assert_eq!(home.usage(60), Usage::Idle);
+    println!("20,000 files: {:?}", start.elapsed());
+}
+
+#[test]
+fn asking_changes_nothing() {
+    let home = Home::with_cache();
+    let look = || fs::metadata(home.cache()).unwrap().modified().unwrap();
+    let before = look();
+    assert_eq!(home.usage(60), Usage::Idle);
+    assert_eq!(look(), before);
+    assert!(home.blob().exists());
 }
 
 #[test]

@@ -5,6 +5,8 @@
 ### Added
 
 - About 30 more known folders, among them Gradle, NuGet, Cypress, Composer, ccache, sccache, pnpm, Poetry, Conda, Bazel, LM Studio, Android and Xcode. What cannot be proven restorable is a question.
+- Windows: the app tells whether a program uses a folder, so it can call one safe and remove it. While WSL 2 or another virtual machine runs, usage stays unknown.
+- Windows: sizes are the space taken on disk, folders that are only in the cloud are left alone, and data of programs is listed by program.
 - Linux: programs from Flatpak and Snap are recognised, and the user's folders are found under their names in any language.
 
 ### Changed
@@ -14,6 +16,7 @@
 
 ### Fixed
 
+- Windows: every scan in the window ended with an error.
 - Linux: data of Flatpak programs and Podman's images and volumes could look like leftovers of a removed program. They now stay.
 - uv: its cache is a question when Python environments are linked to it, because they would stop working without it.
 

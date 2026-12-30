@@ -675,3 +675,15 @@ fn a_cache_that_environments_are_linked_to_is_a_question() {
         Verdict::Decide { .. }
     ));
 }
+
+#[test]
+fn data_of_windows_programs_is_told_apart() {
+    let home = Home::new();
+    home.write("AppData/Local/Spotify/data", 160_000_000);
+    home.write("AppData/Roaming/Slack/data", 160_000_000);
+    let report = home.report(0);
+    for name in ["Spotify", "Slack"] {
+        let found = report.candidates.iter().find(|c| c.name == name).unwrap();
+        assert_eq!(found.kind, Kind::AppData, "{name}");
+    }
+}

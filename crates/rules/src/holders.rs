@@ -1,27 +1,52 @@
-//! Windows has no list of open files that an ordinary program may read in full. It does
-//! answer, for one file at a time, which processes use it: also for files of programs with
-//! more rights, running programs, libraries and files mapped into memory.
+//! Windows has no list of open files that an ordinary program may read in full. Three
+//! questions together give an answer without one, also about programs with more rights:
+//!
+//! 1. A folder cannot be renamed while anything below it is open or a program works in it.
+//!    Asking to rename it to the name it already has changes nothing and is checked the same.
+//! 2. That does not cover running programs and loaded libraries. For one file at a time
+//!    Windows tells which processes use it. This is slow, so only programs are asked about.
+//! 3. A virtual machine that runs may hide what works in a folder.
+//!
+//! Not covered: a file that is only mapped into memory and closed. A program that has one
+//! does not notice when the file is deleted.
 
 use std::{
     ffi::OsString,
-    fs, io,
+    fs,
+    io::{self, Read},
+    mem::offset_of,
     num::NonZeroUsize,
-    os::windows::{ffi::OsStringExt, fs::OpenOptionsExt, io::AsRawHandle},
+    os::windows::{
+        ffi::{OsStrExt, OsStringExt},
+        fs::OpenOptionsExt,
+        io::AsRawHandle,
+    },
     path::{Path, PathBuf},
+    ptr,
     sync::{Condvar, Mutex, MutexGuard, PoisonError},
     thread,
     time::{Duration, Instant},
 };
 
+use freespace_scan::knows_shared_space as is_ntfs;
 use freespace_verdict::Usage;
 use windows_sys::{
     Wdk::Storage::FileSystem::{FileProcessIdsUsingFileInformation, NtQueryInformationFile},
     Win32::{
-        Foundation::{CloseHandle, STATUS_INFO_LENGTH_MISMATCH, STATUS_SUCCESS},
+        Foundation::{
+            CloseHandle, ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, INVALID_HANDLE_VALUE,
+            STATUS_INFO_LENGTH_MISMATCH, STATUS_SUCCESS,
+        },
         Storage::FileSystem::{
-            FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+            DELETE, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_NO_RECALL,
+            FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_RENAME_INFO, FileRenameInfo,
+            SYNCHRONIZE, SetFileInformationByHandle,
         },
         System::{
+            Diagnostics::ToolHelp::{
+                CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+                TH32CS_SNAPPROCESS,
+            },
             IO::IO_STATUS_BLOCK,
             Threading::{
                 OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -31,15 +56,140 @@ use windows_sys::{
     },
 };
 
+/// How long to look for the name of a program that is known to use the folder.
+const NAMING: Duration = Duration::from_secs(10);
 /// Files per step, small enough to notice an answer or the end of the time.
 const STEP: usize = 64;
 /// Virus scanners and the search index open files for a moment.
 const TRIES: u32 = 4;
 const PAUSE: Duration = Duration::from_millis(250);
 
-/// Who uses `root` or anything below it. An answer that is not complete by `deadline`, or
-/// that misses a single file, is no answer.
+/// Whether a virtual machine runs that may work on folders of Windows. Files that programs
+/// inside open are seen here as opened by WSL, but the folder in which such a program
+/// works is not. True also when nobody can tell.
+fn virtual_machine_runs() -> bool {
+    // SAFETY: the call takes no pointers.
+    let list = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    if list == INVALID_HANDLE_VALUE {
+        return true;
+    }
+    let mut process = PROCESSENTRY32W {
+        dwSize: size_of::<PROCESSENTRY32W>() as u32,
+        ..Default::default()
+    };
+    let mut found = false;
+    // SAFETY: the handle is open until the end of the block, and `process` is one struct
+    // with its size filled in, as the calls require.
+    unsafe {
+        let mut more = Process32FirstW(list, &raw mut process) != 0;
+        // The list always has this program, so an empty one is a failure.
+        found |= !more;
+        while more {
+            let name = String::from_utf16_lossy(&process.szExeFile);
+            found |= name.to_ascii_lowercase().starts_with("vmmem");
+            more = Process32NextW(list, &raw mut process) != 0;
+        }
+        CloseHandle(list);
+    }
+    found
+}
+
+/// Who uses `root` or anything below it. What is not complete by `deadline`, or misses a
+/// single file, is no answer.
 pub(crate) fn usage(root: &Path, deadline: Instant) -> Usage {
+    // Other file systems were not tried.
+    if virtual_machine_runs() || !is_ntfs(root) {
+        return Usage::NotChecked;
+    }
+    // With letters as they are on the disk, or the rename below would change them.
+    let Ok(root) = fs::canonicalize(root) else {
+        return Usage::NotChecked;
+    };
+    match is_free(&root) {
+        Ok(true) => search(&root, Which::Programs, deadline),
+        // Somebody holds it, and only the name is missing.
+        Ok(false) => match search(&root, Which::All, deadline.min(Instant::now() + NAMING)) {
+            Usage::InUse { by } => Usage::InUse { by },
+            Usage::Idle | Usage::NotChecked => Usage::NotChecked,
+        },
+        Err(_) => Usage::NotChecked,
+    }
+}
+
+/// Whether Windows would let the folder move: nothing below it is open.
+fn is_free(root: &Path) -> io::Result<bool> {
+    // First something is open for sure. If that does not show, this way of asking does not
+    // work here.
+    if let Some(entry) = fs::read_dir(root)?.next() {
+        let _held = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(entry?.path())?;
+        if !is_refused(&keep_name(root))? {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+    }
+    for _ in 1..TRIES {
+        if !is_refused(&keep_name(root))? {
+            return Ok(true);
+        }
+        thread::sleep(PAUSE);
+    }
+    Ok(!is_refused(&keep_name(root))?)
+}
+
+fn is_refused(result: &io::Result<()>) -> io::Result<bool> {
+    match result {
+        Ok(()) => Ok(false),
+        Err(e) => match e.raw_os_error().map(|code| code as u32) {
+            Some(ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION) => Ok(true),
+            _ => Err(io::Error::new(e.kind(), e.to_string())),
+        },
+    }
+}
+
+/// Renames a folder to the name it has.
+fn keep_name(path: &Path) -> io::Result<()> {
+    let folder = fs::OpenOptions::new()
+        .access_mode(DELETE | FILE_READ_ATTRIBUTES | SYNCHRONIZE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    let name: Vec<u16> = path.as_os_str().encode_wide().collect();
+    let size = offset_of!(FILE_RENAME_INFO, FileName) + (name.len() + 1) * 2;
+    // Numbers of eight bytes, because the struct needs that alignment. The zero after the
+    // name and "do not replace" come from the empty buffer.
+    let mut buffer = vec![0_u64; size.max(size_of::<FILE_RENAME_INFO>()).div_ceil(8)];
+    let info = buffer.as_mut_ptr().cast::<FILE_RENAME_INFO>();
+    // SAFETY: the buffer is aligned and large enough for the struct with the whole name, and
+    // it lives until the call returns. The handle is open.
+    let done = unsafe {
+        (*info).FileNameLength = (name.len() * 2) as u32;
+        ptr::copy_nonoverlapping(
+            name.as_ptr(),
+            (&raw mut (*info).FileName).cast::<u16>(),
+            name.len(),
+        );
+        SetFileInformationByHandle(
+            folder.as_raw_handle(),
+            FileRenameInfo,
+            info.cast(),
+            size_of_val(buffer.as_slice()) as u32,
+        )
+    };
+    if done == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Which {
+    Programs,
+    All,
+}
+
+/// Asks about each file who uses it, and stops at the first one in use.
+fn search(root: &Path, which: Which, deadline: Instant) -> Usage {
     let shared = Shared {
         state: Mutex::new(State {
             todo: vec![Task::Folder(root.to_path_buf())],
@@ -47,6 +197,7 @@ pub(crate) fn usage(root: &Path, deadline: Instant) -> Usage {
             end: None,
         }),
         changed: Condvar::new(),
+        which,
         deadline,
     };
     let workers = thread::available_parallelism().map_or(4, NonZeroUsize::get);
@@ -82,6 +233,7 @@ struct State {
 struct Shared {
     state: Mutex<State>,
     changed: Condvar,
+    which: Which,
     deadline: Instant,
 }
 
@@ -98,7 +250,7 @@ fn work(shared: &Shared) {
         let result = if Instant::now() > shared.deadline {
             Err(End::Unknown)
         } else {
-            look(task, &mut found)
+            look(task, shared.which, &mut found)
         };
         let mut state = shared.lock();
         state.busy -= 1;
@@ -134,11 +286,18 @@ fn next(shared: &Shared) -> Option<Task> {
     }
 }
 
-fn look(task: Task, found: &mut Vec<Task>) -> Result<(), End> {
+fn look(task: Task, which: Which, found: &mut Vec<Task>) -> Result<(), End> {
     match task {
-        Task::Files(files) => files.iter().try_for_each(|file| ask(file)),
+        Task::Files(files) => files.iter().try_for_each(|file| {
+            if which == Which::All || is_program(file).map_err(|_| End::Unknown)? {
+                ask(file)?;
+            }
+            Ok(())
+        }),
         Task::Folder(folder) => {
-            ask(&folder)?;
+            if which == Which::All {
+                ask(&folder)?;
+            }
             let mut files = vec![];
             let entries = match fs::read_dir(&folder) {
                 Ok(entries) => entries,
@@ -158,6 +317,28 @@ fn look(task: Task, found: &mut Vec<Task>) -> Result<(), End> {
             found.extend(steps);
             Ok(())
         }
+    }
+}
+
+/// Windows runs and loads only files that begin with these letters, whatever their name.
+fn is_program(path: &Path) -> io::Result<bool> {
+    let mut start = [0; 2];
+    let opened = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_OPEN_NO_RECALL)
+        .open(path);
+    match opened.and_then(|mut file| file.read_exact(&mut start)) {
+        Ok(()) => Ok(start == *b"MZ"),
+        // Shorter than that, or gone.
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::UnexpectedEof | io::ErrorKind::NotFound
+            ) =>
+        {
+            Ok(false)
+        }
+        Err(e) => Err(e),
     }
 }
 
