@@ -251,6 +251,7 @@ function centerOf(
 function ringModel(state: State, focus: string | null): RingModel {
   const base = {
     logo: false,
+    free: null,
     progress: null,
     segments: [],
     focus,
@@ -260,8 +261,10 @@ function ringModel(state: State, focus: string | null): RingModel {
   };
   switch (state.view) {
     case "start":
-    case "failed":
-      return { ...base, logo: true };
+    case "failed": {
+      const { disk } = state;
+      return { ...base, logo: true, free: disk && disk.total > 0 ? disk.free / disk.total : null };
+    }
     case "scan": {
       const used = state.disk ? state.disk.total - state.disk.free : null;
       // The home folder is only a part of the used space, so the ring fills up at the end.

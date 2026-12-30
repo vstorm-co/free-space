@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The blue part of the ring on the start screen shows the free share of the disk. Before, it was always the same size.
+
 ## 0.2.0
 
 ### Added
