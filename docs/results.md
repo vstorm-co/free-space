@@ -13,7 +13,13 @@ The window has one list with three parts. The ring shows the same groups, in pro
 | **You decide** | Something could not be proven. The reason is next to each item. |
 | **Stays** | In use, unsaved work, or part of a program or the system. |
 
-Click a group to see its items, and the arrow at the end of a row to show an item in Finder. Items under **You decide** are never deleted, but you can move them to the Trash with [the cards](#one-by-one).
+Click a group to see its items, and the arrow at the end of a row to show an item in Finder. Items under **You decide** start unticked. Tick one and it goes to the Trash. Only Docker volumes and images [are deleted for good](removal.md#docker), after a confirmation of their own. Press **By size** to see all of them in one list, the biggest first.
+
+A big folder of yours is also listed in parts. The size next to it leaves out the parts shown separately. Tick the folder and its parts go with it; untick a part and the folder stays too.
+
+## What the disk would look like
+
+Under the ring are the size of the disk, the used and the free space. **Free afterwards** changes with every tick and shows how much would be free. What goes to the Trash still takes up space until you empty it, so that part is given separately.
 
 ## One by one
 
@@ -30,7 +36,7 @@ Press **One by one** next to **You decide** to answer one question at a time, th
 
 Nothing moves while you go through the cards. At the end you see the whole list and confirm it. You can go back to the list at any time and return to the same card.
 
-There are no cards for Docker, program data, mail, messages, the trash and the photo library: tidy those up in the program they belong to. The cards work on macOS.
+There are no cards for Docker. Program data, mail, messages, the trash and the photo library cannot be ticked either: tidy those up in the program they belong to. Moving to the Trash works on macOS.
 
 ## Why the button promises less than the size
 

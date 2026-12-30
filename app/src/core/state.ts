@@ -1,9 +1,18 @@
-import { type Group, group } from "./groups";
-import type { CleanEvent, Failure, Reason, ScanEvent, ScanResult, Space, Summary } from "./schema";
+import { canGo, contents, type Group, group, total } from "./groups";
+import type {
+  CleanEvent,
+  Failure,
+  Item,
+  Reason,
+  ScanEvent,
+  ScanResult,
+  Space,
+  Summary,
+} from "./schema";
 
 export type Fate =
   | { is: "removing" }
-  | { is: "removed"; kept: boolean; unfinished: boolean }
+  | { is: "removed"; trashed: boolean; kept: boolean; unfinished: boolean }
   | { is: "refused"; reason: Reason };
 
 /** What to do with one card. */
@@ -21,6 +30,8 @@ export type Results = {
   groups: Group[];
   selected: ReadonlySet<number>;
   deck: Deck;
+  /** Items inside a folder that may go to the Trash. They go with it. */
+  contents: ReadonlyMap<number, Item[]>;
   /** True from the first card to the end: the next step moves the picked cards to the
    * Trash, instead of deleting what is selected in the list. */
   sorting: boolean;
@@ -80,7 +91,43 @@ export function diskOf(state: State): Space | null {
 
 /** What the next step is about. */
 export function picked(results: Results): ReadonlySet<number> {
-  return results.sorting ? forTrash(results.deck) : results.selected;
+  if (!results.sorting) return results.selected;
+  const answers = forTrash(results.deck);
+  return new Set([...answers].flatMap((id) => [id, ...inside(results, id).map((i) => i.id)]));
+}
+
+const inside = (results: Results, id: number) => results.contents.get(id) ?? [];
+
+export type Plan = {
+  /** Deleted for good, because it can be restored. */
+  remove: Item[];
+  /** Deleted for good although nothing brings it back: what Docker holds. */
+  erase: Item[];
+  /** Moved to the Trash. */
+  trash: Item[];
+  /** Everything the Trash will hold, with what is inside the moved folders. */
+  trashed: Item[];
+};
+
+/** Splits the choice into what the core has to be asked for, in the order on screen. */
+export function plan(results: Results): Plan {
+  const selected = picked(results);
+  const items = results.groups.flatMap((g) => g.items).filter((i) => selected.has(i.id));
+  const erase = items.filter((item) => item.erase);
+  const questions = items.filter((item) => item.trash);
+  const covered = new Set(questions.flatMap((q) => inside(results, q.id).map((i) => i.id)));
+  const trash = questions.filter((item) => !covered.has(item.id));
+  return {
+    remove: items.filter((item) => item.verdict === "safe" && !covered.has(item.id)),
+    erase,
+    trash,
+    trashed: items.filter((item) => item.trash || covered.has(item.id)),
+  };
+}
+
+/** What a folder takes up with everything that would go with it. */
+export function whole(results: Results, item: Item): number {
+  return total([item, ...inside(results, item.id)]);
 }
 
 export function chosen(results: Results) {
@@ -110,6 +157,8 @@ export function reduce(state: State, action: Action): State {
       if (state.view !== "scan") return state;
       const { data } = action;
       const safe = data.items.filter((item) => item.verdict === "safe");
+      const within = contents(data.items);
+      const covered = new Set([...within.values()].flat().map((item) => item.id));
       return {
         view: "ready",
         results: {
@@ -117,12 +166,18 @@ export function reduce(state: State, action: Action): State {
           groups: group(data.items),
           selected: new Set(safe.map((item) => item.id)),
           sorting: false,
+          contents: within,
           deck: {
             // The biggest first, because they matter most.
             queue: data.items
-              .filter((item) => item.trash)
-              .sort((a, b) => b.allocated - a.allocated)
-              .map((item) => item.id),
+              // One card for a folder, not one more for each part of it.
+              .filter((item) => item.trash && !covered.has(item.id))
+              .map((item) => ({
+                id: item.id,
+                size: total([item, ...(within.get(item.id) ?? [])]),
+              }))
+              .sort((a, b) => b.size - a.size)
+              .map(({ id }) => id),
             choices: [],
           },
         },
@@ -131,10 +186,21 @@ export function reduce(state: State, action: Action): State {
     case "select": {
       if (state.view !== "ready") return state;
       const selected = new Set(state.results.selected);
-      for (const item of state.results.data.items) {
-        if (item.verdict !== "safe" || !action.ids.includes(item.id)) continue;
-        if (action.on) selected.add(item.id);
-        else selected.delete(item.id);
+      const { data, contents } = state.results;
+      for (const item of data.items) {
+        if (!canGo(item) || !action.ids.includes(item.id)) continue;
+        const parts = inside(state.results, item.id);
+        if (action.on) {
+          for (const { id } of [item, ...parts]) selected.add(id);
+          continue;
+        }
+        selected.delete(item.id);
+        // What is safe can still go without the folder around it.
+        for (const part of parts) if (part.verdict !== "safe") selected.delete(part.id);
+        // A folder cannot go when a part of it stays.
+        for (const [outer, within] of contents) {
+          if (within.some((part) => part.id === item.id)) selected.delete(outer);
+        }
       }
       return { ...state, results: { ...state.results, selected } };
     }
@@ -179,15 +245,21 @@ export function reduce(state: State, action: Action): State {
       if (state.view !== "clean") return state;
       const { event } = action;
       const fates = new Map(state.fates);
+      const isQuestion = plan(state.results).trash.some((item) => item.id === event.id);
+      const parts = isQuestion ? inside(state.results, event.id) : [];
+      const together = [event.id, ...parts.map((part) => part.id)];
       switch (event.event) {
         case "started":
-          fates.set(event.id, { is: "removing" });
+          for (const id of together) fates.set(id, { is: "removing" });
           return { ...state, fates };
         case "removed":
-          fates.set(event.id, { is: "removed", kept: event.kept, unfinished: event.unfinished });
+          for (const id of together) {
+            const { kept, unfinished } = event;
+            fates.set(id, { is: "removed", trashed: isQuestion, kept, unfinished });
+          }
           return { ...state, fates, free: event.free ?? state.free };
         case "refused":
-          fates.set(event.id, { is: "refused", reason: event.reason });
+          for (const id of together) fates.set(id, { is: "refused", reason: event.reason });
           return { ...state, fates };
       }
       return state;

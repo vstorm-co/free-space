@@ -7,9 +7,10 @@ import {
   useRef,
   useState,
 } from "react";
+import { total } from "../core/groups";
 import { useText } from "../core/i18n";
 import type { Item } from "../core/schema";
-import { type Choice, type Deck, forTrash } from "../core/state";
+import { type Choice, chosen, forTrash, type Results, whole } from "../core/state";
 import { Icon, ItemIcon } from "../icons";
 import { Button, Panel, Tick, Title } from "../ui";
 import type { Handlers } from "./Side";
@@ -24,10 +25,12 @@ const FLIGHT_MS = 250;
 /** Cards seen at once. One more waits behind them, invisible, so that none pops up. */
 const STACK = 3;
 
-type Props = { deck: Deck; items: Item[]; home: string; on: Handlers };
+type Props = { results: Results; home: string; on: Handlers };
 
 /** One question at a time: left goes to the Trash, right stays. Nothing moves until the end. */
-export function DeckView({ deck, items, home, on }: Props) {
+export function DeckView({ results, home, on }: Props) {
+  const { deck } = results;
+  const { items } = results.data;
   const { words, size } = useText();
   const say = words.deck;
   const cards = useMemo(() => {
@@ -82,9 +85,7 @@ export function DeckView({ deck, items, home, on }: Props) {
   }, [answer, takeBack]);
 
   const picked = forTrash(deck);
-  const weight = items
-    .filter((item) => picked.has(item.id))
-    .reduce((sum, item) => sum + item.allocated, 0);
+  const weight = total(chosen(results));
   const over = at >= cards.length;
   /** -1 is an answer to the left, 1 to the right. */
   const lean = flight ? (flight === "trash" ? -1 : 1) : Math.max(-1, Math.min(1, drag / FAR));
@@ -117,6 +118,7 @@ export function DeckView({ deck, items, home, on }: Props) {
             <Card
               key={item.id}
               item={item}
+              bytes={whole(results, item)}
               icon={icons[item.id]}
               home={home}
               // The cards behind come closer while the top one leaves.
@@ -191,6 +193,7 @@ function Answer({ to, lit, disabled, onAnswer }: AnswerProps) {
 
 type CardProps = {
   item: Item;
+  bytes: number;
   icon: string | undefined;
   home: string;
   /** 0 is on top. */
@@ -205,7 +208,8 @@ type CardProps = {
 };
 
 function Card(props: CardProps) {
-  const { item, icon, home, depth, drag, lean, flight, from, onDrag, onAnswer, onReveal } = props;
+  const { item, bytes, icon, home, depth, drag, lean, flight, from, onDrag, onAnswer, onReveal } =
+    props;
   const { words, name, explain, size } = useText();
   const start = useRef<{ x: number; time: number } | null>(null);
   const x = flight ? (flight === "trash" ? -620 : 620) : drag;
@@ -259,7 +263,7 @@ function Card(props: CardProps) {
         {name(item)}
       </h2>
       <p className="tall:text-[32px] tall:mt-1 text-2xl leading-tight font-medium tracking-[-0.035em]">
-        {size(item.allocated)}
+        {size(bytes)}
       </p>
       <p className="text-grey tall:mt-1.5 tall:line-clamp-2 mt-0.5 line-clamp-1 text-sm">
         {explain(forTheTrash(item))}

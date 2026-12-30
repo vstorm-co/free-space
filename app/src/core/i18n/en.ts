@@ -17,7 +17,10 @@ const onlyYou = "Only you know what matters";
 const groups: Record<LabelId, Label> = {
   safe_worktree: ["Agent worktrees", "The code is on the server"],
   safe_known: ["Packages and caches", "They come back when needed"],
-  safe_project_dependencies: ["Dependencies of old projects", "An install brings them back"],
+  safe_project_dependencies: [
+    "Dependencies of old projects",
+    "An install or a build brings them back",
+  ],
   safe_docker: ["Docker build cache", "No layer is in use"],
 
   packages: ["Packages and caches", "These need your decision"],
@@ -38,18 +41,24 @@ const groups: Record<LabelId, Label> = {
   audio: ["Music and sound", onlyYou],
   documents: ["Documents", onlyYou],
   archives: ["Archives and installers", "May be left over from unpacking"],
+  outside_git: ["Big files in projects", "Git does not keep them"],
+  memory: ["Memory on the disk", "Grows when RAM runs short"],
+  temporary: ["Old temporary files", "Untouched for at least 3 days"],
   worktree: ["Worktrees to check", "Something could not be confirmed"],
-  project_dependencies: ["Dependencies without a lock file", "May come back in other versions"],
+  project_dependencies: [
+    "Dependencies and build files",
+    "The project is active or has no lock file",
+  ],
   personal: ["Other files and folders", onlyYou],
   orphan: ["Leftovers of programs", "Settings and data"],
   project: ["Projects set aside", "No changes for over 3 months"],
-  program: ["Unused programs", "No sign that anyone opens them"],
+  program: ["Unused programs", "Not opened for a month or longer"],
   app_data: ["Program data", "Settings and working files"],
   system: ["System", "Parts of macOS"],
 
   keep_docker: ["Docker in use", "Running containers and their data"],
   keep_project: ["Projects", "Touched in the last 3 months"],
-  keep_program: ["Programs", "Used in the last 3 months"],
+  keep_program: ["Programs", "Used in the last month"],
   keep_app_data: ["Program data", "Clean it up in their own settings"],
   keep_system: ["macOS and the rest", "Parts of the system and small files"],
   busy: ["Left alone", "In use or with unsaved work"],
@@ -73,6 +82,8 @@ function hold(h: Hold): string {
       return `Belongs to ${h.program.replace(/^\./, "")}`;
     case "used_lately":
       return h.days === 0 ? "Used today" : `Used ${ago(h.days)}`;
+    case "until_restart":
+      return "Comes back after a restart, or when you close big programs";
     case "part_of_system":
       return "Part of the system";
     case "many_small_pieces":
@@ -97,6 +108,8 @@ function doubt(d: Doubt): string {
       return `Git was told to ignore changes: ${files(d.files)}`;
     case "commits_only_in_local_branch":
       return "The commits are only on this computer";
+    case "files_only_here":
+      return `Has ${files(d.files)} that git does not keep`;
     case "has_submodules":
       return "Has submodules, which are not checked";
     case "owner_not_found":
@@ -123,6 +136,14 @@ function doubt(d: Doubt): string {
       return `From the project ${d.project}`;
     case "unnamed":
       return "Named by Docker, usually for a container that is gone";
+    case "copy_of_project":
+      return `Another copy of the project ${d.project}`;
+    case "used_around":
+      return `Programs work in the folder around it: ${d.by.slice(0, 3).join(", ")}`;
+    case "not_in_git":
+      return "Git does not keep it";
+    case "already_installed":
+      return `An installer, and ${d.program} is already installed`;
     case "costly":
       return d.reason.charAt(0).toUpperCase() + d.reason.slice(1);
   }
@@ -136,6 +157,7 @@ export const en = {
   ago,
 
   explain: {
+    worktreeOf: (project: string) => `Worktree of ${project}`,
     changedToday: "Changed today",
     changed: (days: number) => `Last changed ${ago(days)}`,
     restoredBy: (command: string) => `Comes back with ${command}`,
@@ -186,6 +208,17 @@ export const en = {
     trash: (unit: string) => `${unit} for the Trash`,
     inTrash: (unit: string) => `${unit} in the Trash`,
     certain: (unit: string) => `${unit} sure to come back`,
+    possible: (unit: string) => `${unit} can come back`,
+  },
+  disk: {
+    size: "Disk",
+    used: "Used",
+    free: "Free",
+    after: "Free afterwards",
+    gained: "Got back",
+    atLeast: (size: string) => `at least ${size}`,
+    about: (size: string) => `about ${size}`,
+    trash: (size: string) => `${size} of this comes back when you empty the Trash.`,
   },
   start: {
     title: "Let’s see what takes up space",
@@ -209,6 +242,7 @@ export const en = {
     accessText: "Turn on Free Space in the list to count them.",
     accessButton: "Give access",
     sort: "One by one",
+    bySize: "By size",
     select: (name: string) => `Select: ${name}`,
     reveal: (name: string) => `Show in Finder: ${name}`,
   },
@@ -216,6 +250,9 @@ export const en = {
     title: "The blue part can go",
     empty: "Choose what to remove",
     text: "Everything selected can be restored.",
+    withTrash: (size: string) => `What you added goes to the Trash (${size}).`,
+    withDocker: (size: string) => `Docker deletes its part for good (${size}).`,
+    rest: "What was selected at the start can be restored.",
     shared: (size: string) => `It takes up ${size}, but shares some of that with other files.`,
     free: (size: string) => `Free up ${size}`,
     nothing: "Select something in the list",
@@ -247,9 +284,19 @@ export const en = {
   },
   confirmTrash: {
     title: (n: number) => `Move ${items(n)} to the Trash?`,
+    part: (n: number) => `${items(n)} for the Trash.`,
     text: (size: string) => `That is ${size}. The space comes back when you empty the Trash.`,
     again: "Anything in use or changed since the scan stays where it is.",
     go: "Move to the Trash",
+    goBoth: "Move and remove",
+    also: (n: number, taken: string, certain: string) =>
+      `Also removes ${items(n)} for good. They can be restored and take up ${taken}; at least ${certain} comes back.`,
+  },
+  confirmDocker: {
+    title: (n: number) => `${items(n)} from Docker, with no way back`,
+    text: (size: string) =>
+      `That is ${size}. Docker has no Trash, so data in volumes is lost for good. On a Mac the space may come back with a delay.`,
+    sure: "I do not need this data any more",
   },
   clean: {
     trashing: "Moving to the Trash",

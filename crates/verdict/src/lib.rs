@@ -50,6 +50,8 @@ pub enum Hold {
         days: u32,
     },
     PartOfSystem,
+    /// The system gives the space back by itself, at the latest when it starts again.
+    UntilRestart,
     /// What is left of a place after everything named in it.
     ManySmallPieces,
 }
@@ -70,6 +72,10 @@ pub enum Doubt {
         files: usize,
     },
     CommitsOnlyInLocalBranch,
+    /// Files in a project that git does not have, so the server does not have them either.
+    FilesOnlyHere {
+        files: usize,
+    },
     HasSubmodules,
     OwnerNotFound,
     /// No program has this exact name, but this one starts with the same word.
@@ -104,6 +110,20 @@ pub enum Doubt {
     },
     /// Docker named it by itself, usually for a container that is long gone.
     Unnamed,
+    /// A second clone of a repository that the user works on elsewhere.
+    CopyOfProject {
+        project: String,
+    },
+    /// Lies in a project, but git was not asked to keep it.
+    NotInGit,
+    /// Nothing uses it, but programs work in the folder around it.
+    UsedAround {
+        by: Vec<String>,
+    },
+    /// An installer of a program that is installed already.
+    AlreadyInstalled {
+        program: String,
+    },
     /// Restorable, but at a price described by the rule.
     Costly {
         reason: String,

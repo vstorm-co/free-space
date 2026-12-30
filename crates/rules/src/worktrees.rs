@@ -8,7 +8,7 @@ use std::{
 };
 
 use freespace_scan::{DirId, Markers, Tree};
-use freespace_verdict::{Doubt, Evidence, Hold, Restore};
+use freespace_verdict::{Doubt, Evidence, Hold, Restore, Verdict};
 
 use crate::{
     Candidate, DeadWorktrees, Kind, Machine,
@@ -91,13 +91,22 @@ pub(crate) fn inspect(tree: &Tree, machine: &Machine, id: DirId, git_dir: &Path)
         .map(|p| size(tree, &path.join(p)))
         .sum();
     let mut candidate = Candidate::in_tree(Kind::Worktree, name(&path), tree, id, evidence);
+    // `<project>/.git/worktrees/<name>`
+    candidate.worktree_of = git_dir
+        .ancestors()
+        .nth(3)
+        .and_then(Path::file_name)
+        .map(|project| project.to_string_lossy().into_owned());
     // Saved files move elsewhere on the same disk, so they free nothing.
-    candidate.allocated = candidate.allocated.saturating_sub(saved);
+    // Nothing is saved from the ones that are not safe.
+    if matches!(candidate.verdict, Verdict::Safe { .. }) {
+        candidate.allocated = candidate.allocated.saturating_sub(saved);
+    }
     candidate
 }
 
 /// Agents may start worktrees inside a worktree. Moving or removing the outer one breaks them.
-fn holds_repository(tree: &Tree, id: DirId) -> bool {
+pub(crate) fn holds_repository(tree: &Tree, id: DirId) -> bool {
     tree.children(id).iter().any(|child| {
         let markers = tree.dir(*child).markers;
         markers.has(Markers::GIT_FILE)

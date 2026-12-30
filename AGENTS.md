@@ -11,7 +11,7 @@ A desktop app and a command line program that scan the disk, group everything on
 ## Rules that do not bend
 
 - **Missing evidence never means safe.** A check that failed, timed out or does not exist on this system adds a `Doubt`; it is never skipped silently.
-- **Only `Verdict::Safe` can be deleted.** What the user decides on can only be moved to the Trash (`crates/clean/src/discard.rs`), and only when nothing uses it and nothing was written to it since the scan. The page sends a scan number and item ids, never paths. The core looks the items up again.
+- **Only `Verdict::Safe` can be deleted**, with one exception: Docker volumes and images (`crates/clean/src/erase.rs`), which have no Trash. They need a confirmation of their own, must be unchanged since the scan and unused by any container, also a stopped one, and Docker is never forced. Everything else the user decides on can only be moved to the Trash (`crates/clean/src/discard.rs`), and only when nothing uses it and nothing was written to it since the scan. The page sends a scan number and item ids, never paths. The core looks the items up again.
 - **Never try removal on real files.** Tests use `tempfile`. To try the window, start the app with `HOME` set to a made-up folder and `DOCKER_HOST=unix:///nonexistent.sock`; without the second one it sees the real Docker.
 - **Do not reorder the removal steps** (recheck, journal, set aside, second check, save files, delete) without reading `docs/removal.md` and extending `crates/clean/tests`.
 - Do not follow symlinks and do not leave the scanned path.

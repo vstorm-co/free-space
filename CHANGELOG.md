@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Caches that Chromium keeps inside programs such as Slack, Obsidian and Codex, on macOS and Linux. They can go when the program is closed.
+- `.next` and `.nuxt` of websites, and big dependencies and build files of projects you work on, as a question.
+- Worktrees say which project they belong to, wherever they are. In those that stay, dependencies and big files are listed on their own.
+- Big files and folders in projects that git does not keep, such as recordings and data, as a question.
+- An older clone of a repository that you work on elsewhere, as a question.
+- Build folders of Xcode, Gradle and Swift, and caches of mypy, Ruff, pytest, Turborepo and Parcel.
+- Questions can be ticked in the list, next to what is safe. They go to the Trash. **By size** lists all of them from the biggest.
+- The window shows the size of the disk, the used and free space, and how much would be free after what is ticked goes.
+- Docker volumes and images that no container needs can be deleted, after a confirmation of their own.
+- macOS: memory kept on the disk has its own row with a hint how to get the space back. Caches in the folder of the system and forgotten temporary files are a question.
+- Your folders of 1 GB or more are also listed in parts, with the big files inside.
+- An old project says whether the server has everything or what would be lost.
+- An installer says when its program is already installed.
+- More known folders: Swift packages, virtualenv, Corepack, Poetry, pnpm, GitHub CLI, Zen and ONNX Runtime for Rust.
+
+### Changed
+
+- A program is a question after 30 days without use instead of 90.
+- Folders with files changed in the last 7 days say so.
+- A folder cannot go to the Trash while something inside it has to stay.
+
+### Fixed
+
+- A cache of a program without a rule of its own could not be moved to the Trash.
+- macOS: programs and caches looked used only because the system was showing a program's name or indexing files.
+- A stopped Docker container without a name is shown by its number.
+
 ## 0.1.1
 
 ### Added

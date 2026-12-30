@@ -85,6 +85,47 @@ fn parse_status(out: &[u8]) -> Status {
     status
 }
 
+/// Ignored and untracked files, relative to `dir`. A folder without any other file is
+/// named once, whatever it holds.
+pub(crate) fn outside(dir: &Path) -> io::Result<Vec<PathBuf>> {
+    let out = git(
+        dir,
+        &[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=normal",
+            "--ignored=traditional",
+            "--ignore-submodules=all",
+            "--no-renames",
+        ],
+    )?;
+    Ok(records(&out)
+        .filter_map(|record| {
+            let path = record
+                .strip_prefix("!! ")
+                .or_else(|| record.strip_prefix("?? "))?;
+            Some(path.into())
+        })
+        .collect())
+}
+
+/// Address of the server, without what differs between two clones of one repository.
+pub(crate) fn server(repository: &Path) -> Option<String> {
+    let config = fs::read_to_string(repository.join(".git/config")).ok()?;
+    let url = config
+        .lines()
+        .skip_while(|line| line.trim() != "[remote \"origin\"]")
+        .skip(1)
+        .take_while(|line| !line.trim_start().starts_with('['))
+        .find_map(|line| line.trim().strip_prefix("url")?.trim().strip_prefix('='))?;
+    // `git@host:team/app.git` and `https://host/team/app` are the same place.
+    let url = url.trim().trim_end_matches('/').trim_end_matches(".git");
+    let url = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let url = url.rsplit_once('@').map_or(url, |(_, rest)| rest);
+    Some(url.replace(':', "/").to_lowercase())
+}
+
 /// Files whose edits git was told not to report.
 pub(crate) fn unwatched_files(dir: &Path) -> io::Result<usize> {
     let out = git(dir, &["ls-files", "-v", "-z"])?;
@@ -134,6 +175,22 @@ pub(crate) fn commit_home(dir: &Path) -> io::Result<CommitHome> {
     } else {
         Ok(CommitHome::Nowhere)
     }
+}
+
+/// Whether every commit and stash of the repository is on a server, as of the last fetch.
+pub(crate) fn is_pushed(dir: &Path) -> io::Result<bool> {
+    let only_here = git(
+        dir,
+        &[
+            "rev-list",
+            "--max-count=1",
+            // Includes a detached HEAD and stashes.
+            "--all",
+            "--not",
+            "--remotes",
+        ],
+    )?;
+    Ok(only_here.is_empty() && !git(dir, &["remote"])?.is_empty())
 }
 
 /// The private git folder of a linked worktree, or `None` for a submodule.
@@ -214,5 +271,29 @@ mod tests {
         let status = parse_status(b"R  new\0old\0 M file\0?? note.txt\0!! .env\0!! a b/\0");
         assert_eq!(status.changed, 3);
         assert_eq!(status.ignored, [PathBuf::from(".env"), "a b/".into()]);
+    }
+
+    #[test]
+    fn two_ways_to_reach_a_server_are_one_place() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join(".git")).unwrap();
+        let server_of = |url: &str| {
+            let text = format!(
+                "[core]\n\tbare = false\n[remote \"fork\"]\n\turl = x\n[remote \"origin\"]\n\turl = {url}\n[branch]\n"
+            );
+            fs::write(dir.path().join(".git/config"), text).unwrap();
+            server(dir.path())
+        };
+        for url in [
+            "git@github.com:Team/app.git",
+            "https://github.com/team/app",
+            "ssh://git@github.com/team/app.git/",
+        ] {
+            assert_eq!(
+                server_of(url).as_deref(),
+                Some("github.com/team/app"),
+                "{url}"
+            );
+        }
     }
 }

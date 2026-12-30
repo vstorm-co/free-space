@@ -18,7 +18,7 @@ An item is safe when all of this is true:
 
 ## Programs in use
 
-A folder is in use when a running program has a file open in it, works in it or was started from it. This is asked during the scan and twice more during a removal. Programs of other users are not visible.
+A folder is in use when a running program has a file open in it, works in it or was started from it. This is asked during the scan and twice more during a removal. Programs of other users are not visible. Two readers do not count: Spotlight, which indexes new files, and whatever only shows the name of a program, such as the notification centre.
 
 On Linux a folder is also in use when something is mounted in it or when it is mounted somewhere else.
 
@@ -40,13 +40,19 @@ A git worktree is safe when it has no changes and no untracked files, its commit
 
 Git does not report ignored files, so Free Space looks for them itself. Files that cannot be recreated, such as `.env`, are [saved before removal](removal.md).
 
+A worktree is found wherever it is: in a hidden folder of an agent or next to the project. When it has to stay, its dependencies and big files are listed on their own.
+
 ## Dependencies
 
-`node_modules`, `.venv` and Rust `target` folders are considered when their project has not changed for 21 days. They are safe when a lock file, or `Cargo.toml` for Rust, says how to bring them back.
+`node_modules`, `.venv` and Rust `target` folders are considered when their project has not changed for 21 days. They are safe when a lock file, or `Cargo.toml` for Rust, says how to bring them back. So are `.next` and `.nuxt` next to a `package.json`, `build` next to a Gradle file, `.build` of a Swift package, build folders of Xcode, and caches of mypy, Ruff, pytest, Turborepo and Parcel.
+
+In a project with fresh work they are a question, and only from 100 MB up, because the next build has to make them again.
 
 ## Packages and caches
 
-These come from a [list of known folders](https://github.com/vstorm-co/free-space/blob/main/crates/rules/rules.toml) with the program that owns each one. A cache in use stays. One that is expensive to download again, such as AI models, is a question. So is one that may hold something of your own, such as an emulator or a Conda environment. Stores with their own way of tidying up, such as Podman, Lima, OrbStack and Flatpak, always stay.
+These come from a [list of known folders](https://github.com/vstorm-co/free-space/blob/main/crates/rules/rules.toml) with the program that owns each one. A cache in use stays. One that is expensive to download again, such as AI models, is a question. So is one that may hold something of your own, such as an emulator or a Conda environment. Chromium keeps caches inside the data of programs such as Slack or Obsidian. They are recognised by what is inside, and are safe only when the program is closed. On Windows they are not listed yet.
+
+Stores with their own way of tidying up, such as Podman, Lima, OrbStack and Flatpak, always stay.
 
 ## Folders with a dot, and other leftovers
 
@@ -54,8 +60,22 @@ Programs leave folders like `.something` behind when they are removed. Free Spac
 
 ## Programs and projects
 
-Last use of a program is the newest of what Spotlight recorded and the dates of its settings and caches. For a project it is the last change or commit. After 90 days both become a question; before that they stay.
+Last use of a program is the newest of what Spotlight recorded and the dates of its settings and caches. For a project it is the last change or commit. A program becomes a question after 30 days and a project after 90; before that they stay.
+
+A second clone of the same repository is a question after 7 days, when another one has newer work.
+
+For an old project git tells what would be lost: files it does not keep, and commits or stashes that are not on a server as of the last fetch. When there is nothing of that kind, `git clone` brings it back.
+
+## Files that git does not keep
+
+Recordings, data and results of builds pile up inside projects without git showing them. Ignored and untracked files and folders of at least 100 MB are listed on their own. Nothing proves what they are worth, so they are always a question.
+
+## Memory on the disk, caches and temporary files of macOS
+
+When RAM runs short, macOS moves memory of programs to the disk. It also keeps a copy of the memory for sleep. Both are shown and never offered, because the system needs these files. The first shrinks when you close big programs and goes away with a restart.
+
+Programs keep some caches in a folder of the system instead of your home folder. A cache there is a question, and stays while its program runs. A temporary file or folder is a question when nothing uses it and nothing in it has changed for 3 days. Both are shown from 50 MB up; single temporary files from 100 MB.
 
 ## Your own files
 
-Photos, videos, music, documents, archives and downloads are always your decision. A folder belongs to a group when most of what fills it is of that kind.
+Photos, videos, music, documents, archives and downloads are always your decision. A folder belongs to a group when most of what fills it is of that kind. A folder with files changed in the last 7 days says so. A folder of 1 GB or more is also shown in parts: folders inside from 500 MB and files from 100 MB. Moving the folder to the Trash takes its parts with it, and a folder that holds something that has to stay cannot be moved. An installer says when its program is already installed.

@@ -5,9 +5,9 @@ description: "The steps of a removal: a second check, a journal, saved .env file
 
 # What removal does
 
-Only items judged safe are deleted. They go for good, not to the Trash, because the Trash does not free any space.
+Items judged safe are deleted. They go for good, not to the Trash, because the Trash does not free any space.
 
-What you pick with [the cards](results.md#one-by-one) is different: nobody can prove it safe, so it is only moved to the Trash. Something in use, or written to since the scan, stays where it is. The space comes back when you empty the Trash; until then, **Put Back** in Finder returns an item to its place.
+What you pick yourself under **You decide** is different: nobody can prove it safe, so it is only moved to the Trash. The one exception is [Docker](#docker). Something in use, or written to since the scan, stays where it is. The space comes back when you empty the Trash; until then, **Put Back** in Finder returns an item to its place.
 
 ![The confirmation: how much will certainly come back and which files will be saved first](assets/confirm.png#only-light){ .window }
 ![The confirmation: how much will certainly come back and which files will be saved first](assets/confirm-dark.png#only-dark){ .window }
@@ -29,4 +29,12 @@ If you quit during a removal, the item in progress is finished and the rest stay
 
 Both are in `~/Library/Application Support/Free Space`, on Linux in `~/.local/share/free-space`, on Windows in `AppData\Local\Free Space`. After a removal, **Show saved files** opens the saved files. `freespace history` lists what was removed and the command that brings it back.
 
-Docker is asked to remove its own build cache; Free Space does not touch Docker's files.
+## Docker
+
+Free Space asks Docker to remove things and does not touch Docker's files.
+
+Build cache that nothing uses is safe. Volumes and images are your decision, and Docker has no Trash, so **they are deleted for good**. That is why they need a tick of their own in the confirmation, next to a list of what the volumes seem to hold. Right before each one Free Space asks Docker again. A volume that a container uses, or whose size has changed since the scan, stays. Docker is never forced, so it also refuses when a container was made in the meantime.
+
+What a stopped container needs cannot be ticked. Remove the container in Docker first, then scan again.
+
+On macOS and Windows Docker keeps everything in one big file, so the space may come back to the disk with a delay.

@@ -11,7 +11,7 @@ use std::{
 
 use freespace_clean::{Cleaner, Refusal, Stage, history, kept};
 use freespace_rules::{
-    Candidate, Catalog, Kind, Machine, OpenPath, analyse, data_dir, scan_options,
+    Candidate, Catalog, Kind, Machine, OpenPath, Scratch, analyse, data_dir, scan_options,
 };
 use freespace_scan::scan;
 use freespace_verdict::{Hold, Verdict};
@@ -94,6 +94,7 @@ impl Home {
             apps: vec![],
             disk_used: None,
             full_access: false,
+            scratch: Scratch::default(),
             open: Some(
                 open.iter()
                     .map(|p| OpenPath {
@@ -491,6 +492,46 @@ fn a_question_goes_to_the_trash_when_the_user_says_so() {
     discard(&home, &candidate, LATER, &home.machine(&[])).unwrap();
     assert!(home.at("bin/.ghost/data").exists() && !home.at(".ghost").exists());
     assert_eq!(home.stage(), Stage::Trashed);
+}
+
+#[test]
+fn a_cache_of_an_unknown_program_goes_to_the_trash() {
+    let home = Home::new();
+    home.write("Library/Caches/odd/data", &"x".repeat(60_000_000));
+    let candidate = home.candidate("Library/Caches/odd");
+    discard(&home, &candidate, LATER, &home.machine(&[])).unwrap();
+    assert!(home.at("bin/odd/data").exists());
+}
+
+#[test]
+fn outside_home_only_what_is_directly_in_a_temporary_folder_can_go() {
+    let home = Home::new();
+    let outside = tempfile::tempdir().unwrap();
+    let outside = dunce::canonicalize(outside.path()).unwrap();
+    fs::create_dir_all(outside.join("T/build/deep")).unwrap();
+    fs::write(outside.join("T/build/deep/data"), "x").unwrap();
+    home.write(".ghost/data", &"x".repeat(2_000_000));
+    let at = |path: &str| Candidate {
+        kind: freespace_rules::Kind::Personal,
+        location: freespace_rules::Location::Path(outside.join(path)),
+        ..home.candidate(".ghost")
+    };
+    let machine = Machine {
+        scratch: Scratch {
+            temporary: vec![outside.join("T")],
+            ..Scratch::default()
+        },
+        ..home.machine(&[])
+    };
+    for path in ["T", "T/build/deep"] {
+        let result = discard(&home, &at(path), LATER, &machine);
+        assert!(matches!(result, Err(Refusal::UnexpectedPlace)), "{path}");
+    }
+    let elsewhere = discard(&home, &at("T/build"), LATER, &home.machine(&[]));
+    assert!(matches!(elsewhere, Err(Refusal::UnexpectedPlace)));
+    assert!(outside.join("T/build/deep/data").exists());
+    discard(&home, &at("T/build"), LATER, &machine).unwrap();
+    assert!(!outside.join("T/build").exists());
 }
 
 #[test]

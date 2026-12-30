@@ -12,6 +12,7 @@ const hold = z.discriminatedUnion("code", [
   z.object({ code: z.literal("belongs_to_program"), program: z.string() }),
   z.object({ code: z.literal("used_lately"), days: z.number() }),
   z.object({ code: z.literal("part_of_system") }),
+  z.object({ code: z.literal("until_restart") }),
   z.object({ code: z.literal("many_small_pieces") }),
 ]);
 
@@ -23,6 +24,7 @@ const doubt = z.discriminatedUnion("code", [
   z.object({ code: z.literal("git_check_failed") }),
   z.object({ code: z.literal("git_ignores_changes"), files: z.number() }),
   z.object({ code: z.literal("commits_only_in_local_branch") }),
+  z.object({ code: z.literal("files_only_here"), files: z.number() }),
   z.object({ code: z.literal("has_submodules") }),
   z.object({ code: z.literal("owner_not_found") }),
   z.object({ code: z.literal("may_belong_to_program"), program: z.string() }),
@@ -36,6 +38,10 @@ const doubt = z.discriminatedUnion("code", [
   z.object({ code: z.literal("looks_like_database"), engine: z.string() }),
   z.object({ code: z.literal("left_by_project"), project: z.string() }),
   z.object({ code: z.literal("unnamed") }),
+  z.object({ code: z.literal("copy_of_project"), project: z.string() }),
+  z.object({ code: z.literal("not_in_git") }),
+  z.object({ code: z.literal("used_around"), by: z.array(z.string()) }),
+  z.object({ code: z.literal("already_installed"), program: z.string() }),
   z.object({ code: z.literal("costly"), reason: z.string() }),
 ]);
 
@@ -58,6 +64,8 @@ const item = z
     file: z.boolean(),
     /** The user may move it to the Trash. */
     trash: z.boolean(),
+    /** The user may delete it for good, because it has no Trash. */
+    erase: z.boolean(),
     kind: z.enum([
       "worktree",
       "known",
@@ -90,8 +98,13 @@ const item = z
         "audio",
         "documents",
         "archives",
+        "outside_git",
+        "memory",
+        "temporary",
       ])
       .nullable(),
+    /** The project that a worktree was made from. */
+    worktree_of: z.string().nullable(),
     name: z.string(),
     location: z.union([z.object({ path: z.string() }), z.object({ docker: z.unknown() })]),
     allocated: z.number(),

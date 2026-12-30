@@ -5,7 +5,7 @@ use std::{
     path::Path,
 };
 
-use freespace_rules::{Candidate, DockerStatus, Location, Machine};
+use freespace_rules::{Candidate, DockerStatus, Kind, Location, Machine};
 use freespace_verdict::{Doubt, Hold, Restore, Verdict};
 
 use crate::{
@@ -160,6 +160,19 @@ pub(crate) fn print_candidate(
 
 pub(crate) fn explain(candidate: &Candidate) -> String {
     let mut parts = reasons(&candidate.verdict, &candidate.evidence.restore);
+    if let Some(project) = &candidate.worktree_of {
+        parts.insert(
+            0,
+            say!("a worktree of {project}", "worktree projektu {project}"),
+        );
+    }
+    // The way back is what a decision about code depends on.
+    if let (Verdict::Decide { .. }, Kind::Project | Kind::ProjectDependencies) =
+        (&candidate.verdict, candidate.kind)
+        && let Restore::Command(command) = &candidate.evidence.restore
+    {
+        parts.push(say!("comes back with `{}`", "wróci przez `{}`", command));
+    }
     // Shared APFS blocks and hard links: the listed size may not come back in full.
     if let Some(exclusive) = candidate
         .exclusive
@@ -245,6 +258,10 @@ fn hold(hold: &Hold) -> String {
                 "należy do programu {program}; porządki rób w nim"
             )
         }
+        Hold::UntilRestart => say!(
+            "comes back after a restart, or when big programs are closed",
+            "wróci po restarcie albo gdy zamkniesz duże programy"
+        ),
         Hold::UsedLately { days: 0 } => say!("used today", "używane dzisiaj"),
         Hold::UsedLately { days } => say!(
             "used recently, days ago: {days}",
@@ -293,6 +310,10 @@ fn doubt(doubt: &Doubt) -> String {
                 "commity są tylko w lokalnej gałęzi, bez kopii na serwerze"
             )
         }
+        Doubt::FilesOnlyHere { files } => say!(
+            "has files that git does not keep: {files}",
+            "ma pliki, których nie ma w git: {files}"
+        ),
         Doubt::HasSubmodules => say!(
             "has submodules, which are not checked",
             "ma submoduły, których nie sprawdzam"
@@ -345,6 +366,20 @@ fn doubt(doubt: &Doubt) -> String {
         Doubt::Unnamed => say!(
             "named by Docker, usually for a container that is long gone",
             "Docker nazwał go sam, zwykle dla dawno usuniętego kontenera"
+        ),
+        Doubt::CopyOfProject { project } => say!(
+            "another copy of the project {project}",
+            "druga kopia projektu {project}"
+        ),
+        Doubt::UsedAround { by } => say!(
+            "in use around it by {}",
+            "w folderze wokół pracuje: {}",
+            by.join(", ")
+        ),
+        Doubt::NotInGit => say!("git does not keep it", "nie ma tego w git"),
+        Doubt::AlreadyInstalled { program } => say!(
+            "an installer, and {program} is already installed",
+            "instalator, a {program} jest już zainstalowany"
         ),
         Doubt::Costly { reason } => rule_text(reason).into_owned(),
     }

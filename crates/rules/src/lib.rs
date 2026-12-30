@@ -1,6 +1,7 @@
 //! Finds removal candidates in a scanned tree and gathers evidence about each.
 //! Read-only: nothing here changes the disk.
 
+mod browser;
 mod catalog;
 mod deps;
 mod docker;
@@ -12,6 +13,7 @@ mod known;
 mod machine;
 mod names;
 mod orphans;
+mod outside;
 mod personal;
 mod places;
 #[cfg(target_os = "linux")]
@@ -21,6 +23,7 @@ mod programs;
 mod projects;
 mod recheck;
 mod rest;
+mod scratch;
 mod time;
 mod worktrees;
 
@@ -36,11 +39,12 @@ use freespace_verdict::{Doubt, Evidence, Usage, Verdict, judge};
 use serde::Serialize;
 
 pub use catalog::{Catalog, CatalogError, Topic};
-pub use docker::{DockerStatus, Resource, prune_build_cache};
+pub use docker::{DockerStatus, Resource, prune_build_cache, remove};
 pub use git::{WorktreeOrigin, forget_worktree, worktree_origin};
 pub use machine::{App, Machine, OpenPath};
 pub use names::polish;
 pub use recheck::recheck;
+pub use scratch::Scratch;
 pub use worktrees::{Unsaved, unsaved};
 
 /// How long a scan may ask Windows who uses the folders it found.
@@ -49,7 +53,7 @@ const ASKING: Duration = Duration::from_secs(60);
 pub const ASKING_AGAIN: Duration = Duration::from_secs(300);
 /// Anything smaller is noise, including what is left after inner candidates are taken out.
 const SMALLEST: u64 = 1_000_000;
-/// Days after which a program or project counts as abandoned.
+/// Days after which a project counts as abandoned.
 const LONG_UNUSED: u32 = 90;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -83,6 +87,8 @@ pub struct Candidate {
     pub location: Location,
     /// Set when the kind alone does not tell what it holds.
     pub topic: Option<Topic>,
+    /// The project that a worktree was made from.
+    pub worktree_of: Option<String>,
     /// Space it takes, without files that have to be saved first.
     pub allocated: u64,
     /// The part certain to come back; the rest may be shared with other files.
@@ -103,6 +109,7 @@ impl Candidate {
             name,
             location,
             topic: None,
+            worktree_of: None,
             allocated: 0,
             exclusive: None,
             modified: None,
@@ -235,15 +242,23 @@ pub fn analyse_with(
     let (docker, all_found) = thread::scope(|scope| {
         // Docker may take seconds to answer.
         let docker = scope.spawn(|| docker::find(machine));
+        // What is inside a worktree matters only when the whole of it cannot go.
+        let (whole, others) = worktrees::find(tree, machine)
+            .into_iter()
+            .partition(|c| matches!(c.verdict, Verdict::Safe { .. }));
         let found = [
-            worktrees::find(tree, machine),
+            whole,
             known::find(tree, machine, catalog),
+            browser::find(tree, machine),
             deps::find(tree, machine),
+            outside::find(tree, machine),
+            others,
             projects::find(tree, machine),
             personal::find(tree, machine),
             orphans::find(tree, machine, catalog),
             programs::find(tree, machine),
             rest::caches(tree, machine),
+            scratch::find(tree, machine),
             rest::app_data(tree, machine),
             rest::places(tree, machine),
         ];

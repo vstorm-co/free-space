@@ -1,9 +1,18 @@
+import { useState } from "react";
 import { certain, type Group, total } from "../core/groups";
 import { useText } from "../core/i18n";
 import type { Item } from "../core/schema";
-import { type Choice, chosen, type Fate, picked, type State } from "../core/state";
+import {
+  type Choice,
+  type Fate,
+  picked,
+  plan,
+  type Results,
+  type State,
+  whole,
+} from "../core/state";
 import { ItemIcon } from "../icons";
-import { Button, Panel, Step, Tick, Title } from "../ui";
+import { Button, Check, Panel, Step, Tick, Title } from "../ui";
 import { DeckView } from "./Deck";
 import { List } from "./List";
 import { useIcons } from "./useIcons";
@@ -48,16 +57,23 @@ export function Side({ state, openGroup, on }: Props) {
       return <Scanning files={state.files} step={state.step} />;
     case "ready": {
       const { data, groups, selected } = state.results;
-      const items = chosen(state.results);
-      const shared = total(items) - certain(items);
+      const { remove, erase, trashed } = plan(state.results);
+      const shared = total(remove) - certain(remove);
+      const questions = [...erase, ...trashed];
+      const nothing = remove.length + questions.length === 0;
+      const freed = certain(remove) + total(questions);
       return (
         <Panel>
           <div>
-            <Title>{items.length > 0 ? words.ready.title : words.ready.empty}</Title>
-            {items.length > 0 && (
+            <Title>{nothing ? words.ready.empty : words.ready.title}</Title>
+            {!nothing && (
               <p className="text-grey mt-2 text-base">
-                {words.ready.text}
-                {shared > 0.1 * total(items) && ` ${words.ready.shared(size(total(items)))}`}
+                {trashed.length > 0 && `${words.ready.withTrash(size(total(trashed)))} `}
+                {erase.length > 0 && `${words.ready.withDocker(size(total(erase)))} `}
+                {questions.length > 0 ? words.ready.rest : words.ready.text}
+                {questions.length === 0 &&
+                  shared > 0.1 * total(remove) &&
+                  ` ${words.ready.shared(size(total(remove)))}`}
               </p>
             )}
           </div>
@@ -74,32 +90,20 @@ export function Side({ state, openGroup, on }: Props) {
             onSort={on.sort}
             loadIcons={on.icons}
           />
-          <Button
-            variant="primary"
-            className="flex-none"
-            disabled={items.length === 0}
-            onClick={on.ask}
-          >
-            {items.length === 0 ? words.ready.nothing : words.ready.free(size(certain(items)))}
+          <Button variant="primary" className="flex-none" disabled={nothing} onClick={on.ask}>
+            {nothing ? words.ready.nothing : words.ready.free(size(freed))}
           </Button>
         </Panel>
       );
     }
     case "sort":
-      return (
-        <DeckView
-          deck={state.results.deck}
-          items={state.results.data.items}
-          home={state.results.data.home}
-          on={on}
-        />
-      );
-    case "confirm":
-      return state.results.sorting ? (
-        <ConfirmTrash items={chosen(state.results)} on={on} />
-      ) : (
-        <Confirm items={chosen(state.results)} on={on} />
-      );
+      return <DeckView results={state.results} home={state.results.data.home} on={on} />;
+    case "confirm": {
+      const what = plan(state.results);
+      if (what.trash.length + what.erase.length === 0)
+        return <Confirm items={what.remove} on={on} />;
+      return <ConfirmQuestions results={state.results} on={on} />;
+    }
     case "clean": {
       const current = state.results.data.items.find(
         (i) => state.fates.get(i.id)?.is === "removing",
@@ -110,7 +114,7 @@ export function Side({ state, openGroup, on }: Props) {
             <Title>
               {state.stopping
                 ? words.clean.stopping
-                : state.results.sorting
+                : allMoved(state.results)
                   ? words.clean.trashing
                   : words.clean.title}
             </Title>
@@ -118,7 +122,7 @@ export function Side({ state, openGroup, on }: Props) {
               {state.stopping
                 ? words.clean.finishing
                 : current
-                  ? state.results.sorting
+                  ? current.trash
                     ? words.clean.moving(name(current))
                     : words.clean.current(name(current))
                   : words.clean.comparing}
@@ -209,35 +213,97 @@ function Confirm({ items, on }: { items: Item[]; on: Handlers }) {
   );
 }
 
-function ConfirmTrash({ items, on }: { items: Item[]; on: Handlers }) {
-  const { words, size, name } = useText();
+/** Nothing but the Trash: the title may say so. */
+function allMoved(results: Results): boolean {
+  const { remove, erase } = plan(results);
+  return remove.length + erase.length === 0;
+}
+
+/** Shown when any of the chosen items was a question. */
+function ConfirmQuestions({ results, on }: { results: Results; on: Handlers }) {
+  const { remove, erase, trash, trashed } = plan(results);
+  const { words, size } = useText();
+  const [sure, setSure] = useState(false);
   const say = words.confirmTrash;
-  const icons = useIcons(items, true, on.icons);
+  const only = allMoved(results);
   return (
     <Panel>
-      <div>
-        <Title>{say.title(items.length)}</Title>
-        <p className="text-grey mt-2 text-base">{say.text(size(total(items)))}</p>
+      <Title>
+        {only
+          ? say.title(trash.length)
+          : words.confirm.title(remove.length + erase.length + trash.length)}
+      </Title>
+      <div className="-mr-3 flex min-h-0 flex-col gap-4 overflow-y-auto pr-3">
+        {erase.length > 0 && (
+          <section className="bg-warn rounded-2xl px-5 py-4">
+            <h2 className="text-base font-semibold">{words.confirmDocker.title(erase.length)}</h2>
+            <p className="mt-1 text-sm">{words.confirmDocker.text(size(total(erase)))}</p>
+            <Chosen items={erase} results={results} on={on} explained />
+          </section>
+        )}
+        {trash.length > 0 && (
+          <section>
+            <p className="text-grey text-base">
+              {!only && `${say.part(trash.length)} `}
+              {say.text(size(total(trashed)))}
+            </p>
+            <Chosen items={trash} results={results} on={on} />
+          </section>
+        )}
+        {remove.length > 0 && (
+          <p className="bg-soft rounded-2xl px-5 py-4 text-base">
+            {say.also(remove.length, size(total(remove)), size(certain(remove)))}
+          </p>
+        )}
+        <p className="text-grey text-base">{say.again}</p>
       </div>
-      <ul className="border-line max-h-[38vh] overflow-y-auto rounded-2xl border px-4 py-1.5 text-base">
-        {items.map((item) => (
-          <li key={item.id} className="flex items-center gap-3 py-1.5">
-            <ItemIcon item={item} src={icons[item.id]} className="size-9" />
-            <span className="min-w-0 flex-1 break-words">{name(item)}</span>
-            <span className="whitespace-nowrap">{size(item.allocated)}</span>
-          </li>
-        ))}
-      </ul>
-      <p className="text-grey text-base">{say.again}</p>
-      <div className="flex flex-wrap gap-2.5">
-        <Button variant="primary" className="flex-1" onClick={on.clean}>
-          {say.go}
+      {erase.length > 0 && (
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={sure}
+          className="hover:bg-soft -mx-3 flex min-h-11 flex-none items-center gap-3 rounded-xl px-3 text-left text-base font-medium"
+          onClick={() => setSure(!sure)}
+        >
+          <Check state={sure ? "on" : "off"} />
+          {words.confirmDocker.sure}
+        </button>
+      )}
+      <div className="flex flex-none flex-wrap gap-2.5">
+        <Button
+          variant="primary"
+          className="flex-1"
+          disabled={erase.length > 0 && !sure}
+          onClick={on.clean}
+        >
+          {only ? say.go : trash.length > 0 ? say.goBoth : words.confirm.go}
         </Button>
         <Button variant="secondary" onClick={on.back}>
           {words.confirm.back}
         </Button>
       </div>
     </Panel>
+  );
+}
+
+type ChosenProps = { items: Item[]; results: Results; on: Handlers; explained?: boolean };
+
+function Chosen({ items, results, on, explained = false }: ChosenProps) {
+  const { size, name, explain } = useText();
+  const icons = useIcons(items, true, on.icons);
+  return (
+    <ul className="mt-2 text-base">
+      {items.map((item) => (
+        <li key={item.id} className="flex items-center gap-3 py-1.5">
+          <ItemIcon item={item} src={icons[item.id]} className="size-9" />
+          <span className="min-w-0 flex-1 break-words">
+            {name(item)}
+            {explained && <span className="block text-[13px]">{explain(item)}</span>}
+          </span>
+          <span className="whitespace-nowrap">{size(whole(results, item))}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -282,14 +348,15 @@ function Done({ state, on }: { state: Extract<State, { view: "done" }>; on: Hand
   const gained = summary.after.free - summary.before.free;
   const all = [...fates.entries()];
   const removed = all.filter(([, f]) => f.is === "removed");
-  const { sorting } = results;
-  const trashed = total(
-    results.data.items.filter((item) => removed.some(([id]) => id === item.id)),
-  );
+  const what = plan(results);
+  const done = (items: Item[]) => items.filter((item) => fates.get(item.id)?.is === "removed");
+  const moved = done(what.trash);
+  const deleted = done([...what.remove, ...what.erase]);
   const kept = all.some(([, f]) => f.is === "removed" && f.kept);
   const unfinished = all.some(([, f]) => f.is === "removed" && f.unfinished);
   const refusals = all.flatMap(([id, f]) => {
-    const item = results.data.items.find((i) => i.id === id);
+    // What is inside a folder shares its fate and needs no line of its own.
+    const item = [...what.trash, ...what.remove, ...what.erase].find((i) => i.id === id);
     return f.is === "refused" && item ? [{ id, name: name(item), why: refused(f.reason) }] : [];
   });
   return (
@@ -302,19 +369,21 @@ function Done({ state, on }: { state: Extract<State, { view: "done" }>; on: Hand
             ? words.done.stopped
             : words.done.title}
         {/* Other programs write to the disk too, so a tiny or negative change says nothing. */}
-        {removed.length > 0 && !sorting && gained > 5e7 && (
+        {deleted.length > 0 && gained > 5e7 && (
           <>
             <br />
             {words.done.gained(size(gained))}
           </>
         )}
       </h1>
-      {removed.length > 0 && sorting && (
-        <p className="text-grey text-lg">{words.done.trashed(removed.length, size(trashed))}</p>
-      )}
-      {removed.length > 0 && !sorting && (
+      {moved.length > 0 && (
         <p className="text-grey text-lg">
-          {words.done.removed(removed.length, `${gigabytes(summary.after.free)}\u00a0GB`)}
+          {words.done.trashed(moved.length, size(total(done(what.trashed))))}
+        </p>
+      )}
+      {deleted.length > 0 && (
+        <p className="text-grey text-lg">
+          {words.done.removed(deleted.length, `${gigabytes(summary.after.free)}\u00a0GB`)}
           {unfinished && ` ${words.done.unfinished}`}
         </p>
       )}
@@ -334,7 +403,7 @@ function Done({ state, on }: { state: Extract<State, { view: "done" }>; on: Hand
         <Button variant="primary" onClick={on.scan}>
           {words.scanAgain}
         </Button>
-        {sorting && removed.length > 0 && (
+        {moved.length > 0 && (
           <Button variant="secondary" onClick={on.openTrash}>
             {words.done.openTrash}
           </Button>

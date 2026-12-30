@@ -8,8 +8,8 @@ use freespace_scan::{ScanOptions, Tree, scan};
 use freespace_verdict::{Doubt, judge};
 
 use crate::{
-    ASKING_AGAIN, Candidate, Catalog, Kind, Location, Machine, deps, docker, environments, git,
-    known, worktrees,
+    ASKING_AGAIN, Candidate, Catalog, Kind, Location, Machine, browser, deps, docker, environments,
+    git, known, rest, worktrees,
 };
 
 /// Looks at one candidate again, as it is now. `None` when it is gone or no longer
@@ -70,7 +70,9 @@ fn look(
         }
         Kind::Known => known::find(tree, machine, catalog)
             .into_iter()
-            .find(|c| c.path() == Some(path)),
+            .find(|c| c.path() == Some(path))
+            .or_else(|| browser::inspect(tree, machine, id))
+            .or_else(|| rest::inspect_cache(tree, machine, id)),
         Kind::ProjectDependencies => deps::inspect(tree, machine, id, tree.dir(id)),
         Kind::Docker
         | Kind::Personal
@@ -88,7 +90,7 @@ fn project_of(path: &Path, home: &Path) -> PathBuf {
     parent
         .ancestors()
         .take_while(|a| a.starts_with(home) && *a != home)
-        .find(|a| a.join(".git").is_dir())
+        .find(|a| a.join(".git").is_dir() || git::worktree_git_dir(a).is_some())
         .unwrap_or(parent)
         .to_path_buf()
 }

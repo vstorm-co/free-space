@@ -8,6 +8,8 @@ use std::{
 use freespace_scan::space;
 use freespace_verdict::Usage;
 
+use crate::Scratch;
+
 #[cfg(target_os = "linux")]
 use crate::proc::open_paths;
 
@@ -58,6 +60,8 @@ pub struct Machine {
     pub disk_used: Option<u64>,
     /// The user let this program read data of other programs.
     pub full_access: bool,
+    /// Set only together with [`Machine::disk_used`].
+    pub scratch: Scratch,
 }
 
 impl Machine {
@@ -89,6 +93,11 @@ impl Machine {
                 .then(|| space(&home).map(|s| s.total - s.free))
                 .transpose()?,
             full_access: has_full_access(&home),
+            scratch: if is_main_home(&home) {
+                Scratch::current()
+            } else {
+                Scratch::default()
+            },
             home,
         })
     }
@@ -100,6 +109,7 @@ impl Machine {
                 let mut by: Vec<String> = open
                     .iter()
                     .filter(|o| o.path.starts_with(path) || o.holds_around(path))
+                    .filter(|o| !is_name_of_program(&o.path))
                     .map(|o| o.program.clone())
                     .collect();
                 by.sort();
@@ -143,6 +153,17 @@ impl Machine {
     pub(crate) fn has_program(&self, name: &str) -> bool {
         self.programs.contains(&normalise(name))
     }
+}
+
+/// macOS keeps the translated names of programs open to show them in notifications and
+/// lists. A program that runs has much more open than this.
+fn is_name_of_program(path: &Path) -> bool {
+    path.ends_with("InfoPlist.strings")
+        && path.components().any(|c| {
+            Path::new(c.as_os_str())
+                .extension()
+                .is_some_and(|e| e == "app")
+        })
 }
 
 /// A home folder in its usual place. Any other one, such as in a test, is looked at alone.
@@ -353,7 +374,7 @@ fn open_paths(_check_docker: bool) -> Option<Vec<OpenPath>> {
         match line.split_first() {
             Some((b'p', pid)) => is_own = pid == own.as_bytes(),
             Some((b'c', name)) => program = String::from_utf8_lossy(name).into_owned(),
-            Some((b'n', path)) if !is_own && path.starts_with(b"/") => {
+            Some((b'n', path)) if !is_own && !is_spotlight(&program) && path.starts_with(b"/") => {
                 paths.push(OpenPath {
                     path: OsStr::from_bytes(path).into(),
                     program: program.clone(),
@@ -364,6 +385,15 @@ fn open_paths(_check_docker: bool) -> Option<Vec<OpenPath>> {
         }
     }
     (!paths.is_empty()).then_some(paths)
+}
+
+/// Spotlight reads every new file for a moment to index it.
+#[cfg(target_os = "macos")]
+fn is_spotlight(program: &str) -> bool {
+    matches!(
+        program,
+        "mds" | "mds_stores" | "mdworker" | "mdworker_shared"
+    )
 }
 
 /// There is no such list, see [`Machine::ask_about_files`].

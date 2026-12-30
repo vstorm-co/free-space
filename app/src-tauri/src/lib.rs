@@ -40,6 +40,17 @@ async fn clean(
     in_background(move || session.clean(&choice, &|e| drop(events.send(e)))).await
 }
 
+/// Deletes volumes and images of Docker that the user decided on. There is no way back.
+#[tauri::command]
+async fn erase(
+    session: Shared<'_>,
+    choice: Choice,
+    events: Channel<CleanEvent>,
+) -> Result<Summary, Failure> {
+    let session = Arc::clone(&session);
+    in_background(move || session.erase(&choice, &|e| drop(events.send(e)))).await
+}
+
 /// Moves items the user decided on to the Trash of the system.
 #[tauri::command]
 async fn discard(
@@ -135,6 +146,7 @@ pub fn run() -> tauri::Result<()> {
             scan,
             clean,
             discard,
+            erase,
             open_trash,
             stop,
             reveal,

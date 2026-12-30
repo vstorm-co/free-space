@@ -55,6 +55,11 @@ pub enum Topic {
     Audio,
     Documents,
     Archives,
+    /// Big files in projects that git does not keep.
+    OutsideGit,
+    /// Memory of programs and of the system, kept on the disk.
+    Memory,
+    Temporary,
 }
 
 impl Known {

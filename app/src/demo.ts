@@ -21,11 +21,13 @@ const ROWS: Row[] = [
   ["npm packages", 0.2, 0.2, "known", "packages", "safe"],
   ["dashboard/node_modules", 0.97, 0.74, "project_dependencies", null, "safe"],
   ["api/.venv", 0.55, 0.55, "project_dependencies", null, "safe"],
-  ["holiday-film", 22.3, null, "personal", "videos", "decide"],
+  ["holiday-film", 13.9, null, "personal", "videos", "decide"],
+  ["holiday-film/raw.mov", 8.4, null, "personal", "videos", "decide"],
   ["recording.mp4", 2.2, null, "personal", "videos", "decide"],
   ["Photos library", 31, null, "known", "photos", "decide"],
   ["iPhone and iPad backups", 18.4, null, "known", "phone_backups", "decide"],
   ["installer.dmg", 1.4, null, "personal", "downloads", "decide"],
+  ["shop/recordings", 1.9, null, "personal", "outside_git", "decide"],
   ["shop_postgres", 9.3, null, "docker", "volumes", "decide"],
   ["volume 92eab2ff0acc", 4.1, null, "docker", "volumes", "decide"],
   ["postgres:16", 0.4, null, "docker", "images", "decide"],
@@ -38,6 +40,7 @@ const ROWS: Row[] = [
   ["Browser", 9.2, null, "app_data", null, "keep"],
   ["Video Editor", 12, null, "program", null, "keep"],
   ["Xcode", 4, null, "program", null, "keep"],
+  ["Memory moved to the disk", 5.4, null, "system", "memory", "keep"],
   ["macOS and data without access", 48, null, "system", null, "keep"],
   ["System add-ons and tools", 14.7, null, "system", null, "keep"],
 ];
@@ -46,9 +49,11 @@ function item([name, gb, certain, kind, topic, verdict]: Row, id: number): Item 
   const base = {
     id,
     trash: verdict === "decide" && kind !== "docker" && topic !== "photos",
+    erase: verdict === "decide" && kind === "docker",
     file: kind === "personal" && name.includes("."),
     kind,
     topic,
+    worktree_of: kind === "worktree" ? "shop" : null,
     name,
     location: kind === "docker" ? { docker: "volumes" } : { path: `/Users/demo/${name}` },
     allocated: gb * 1e9,
@@ -97,7 +102,7 @@ function item([name, gb, certain, kind, topic, verdict]: Row, id: number): Item 
           kind === "worktree"
             ? [{ code: "unsaved_changes", files: 43 }]
             : kind === "system"
-              ? [{ code: "part_of_system" }]
+              ? [{ code: topic === "memory" ? "until_restart" : "part_of_system" }]
               : kind === "app_data"
                 ? [{ code: "belongs_to_program", program: name }]
                 : kind === "project" || kind === "program"
@@ -161,6 +166,18 @@ export function demoApi(pace = 1): Api {
         free += found.exclusive ?? 0;
         const kept = found.verdict === "safe" && found.save_first.length > 0;
         onEvent({ event: "removed", id, kept, unfinished: false, free });
+      }
+      return { before: { total: TOTAL, free: FREE }, after: { total: TOTAL, free }, stopped };
+    },
+    erase: async (_scan, ids, onEvent) => {
+      stopped = false;
+      let free = FREE;
+      for (const id of ids) {
+        if (stopped) break;
+        onEvent({ event: "started", id });
+        await wait(900 * pace);
+        free += demoResult.items[id]?.allocated ?? 0;
+        onEvent({ event: "removed", id, kept: false, unfinished: false, free });
       }
       return { before: { total: TOTAL, free: FREE }, after: { total: TOTAL, free }, stopped };
     },

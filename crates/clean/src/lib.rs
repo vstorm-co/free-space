@@ -1,5 +1,5 @@
 //! Removes safe candidates for good, and moves others to the Trash when the user says so
-//! (see `discard`). For removal the order of steps is the safety contract:
+//! (see `discard`), or deletes what Docker holds (see `erase`). For removal the order of steps is the safety contract:
 //!
 //! 1. look at the candidate again; only a fresh "safe" goes on,
 //! 2. set the folder aside with one rename, so no program sees it half deleted,
@@ -10,6 +10,7 @@
 //! Until step 5 every problem puts everything back.
 
 mod discard;
+mod erase;
 mod files;
 mod journal;
 
@@ -28,6 +29,7 @@ use freespace_rules::{
 use freespace_verdict::{Usage, Verdict};
 
 pub use discard::{Bin, can_discard};
+pub use erase::can_erase;
 use journal::Journal;
 pub use journal::{Entry, Record, Stage};
 

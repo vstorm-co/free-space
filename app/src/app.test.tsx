@@ -47,6 +47,119 @@ test("only the chosen items are sent to the core, after a confirmation", async (
   expect(names).toEqual(["Docker build cache", "dashboard/node_modules", "api/.venv"]);
 });
 
+const figure = (label: string) => screen.queryByText(label)?.nextElementSibling?.textContent;
+const gb = (label: string) => Number(figure(label)?.match(/[\d.]+/)?.[0]);
+
+test("the window tells how much would be free after the choice", async () => {
+  const user = await scanned(demoApi(0));
+  expect(gb("Disk")).toBe(494.4);
+  expect(gb("Used")).toBeCloseTo(400.9);
+  expect(gb("Free")).toBeCloseTo(93.5);
+  const before = gb("Free afterwards");
+  expect(figure("Free afterwards")).toMatch(/^at least/);
+  await user.click(screen.getByRole("checkbox", { name: "Select: Agent worktrees" }));
+  expect(gb("Free afterwards")).toBeCloseTo(before - 12.3);
+  await user.click(screen.getByRole("checkbox", { name: "Select: AI models" }));
+  expect(gb("Free afterwards")).toBeCloseTo(before - 12.3 + 3.9);
+  // It waits in the Trash first.
+  expect(screen.getByText(/3\.9.GB of this comes back when you empty the Trash/)).toBeDefined();
+  expect(gb("Free")).toBeCloseTo(93.5);
+});
+
+test("a chosen question goes to the Trash and what is safe is deleted, in this order", async () => {
+  const api = demoApi(0);
+  const calls: string[] = [];
+  const names = (ids: number[]) => ids.map((id) => demoResult.items[id]?.name).join(", ");
+  const { clean, trash } = api;
+  api.clean = (scan, ids, on) => {
+    calls.push(`clean ${names(ids)}`);
+    return clean(scan, ids, on);
+  };
+  api.trash = (scan, ids, on) => {
+    calls.push(`trash ${names(ids)}`);
+    return trash(scan, ids, on);
+  };
+  const user = await scanned(api);
+  for (const group of ["Agent worktrees", "Packages and caches", "Dependencies of old projects"]) {
+    await user.click(screen.getByRole("checkbox", { name: `Select: ${group}` }));
+  }
+  await user.click(screen.getByRole("checkbox", { name: "Select: AI models" }));
+  await user.click(screen.getByRole("button", { name: /^Free up/ }));
+  await screen.findByText("Remove 2 items?");
+  expect(screen.getByText(/^Also removes 1 item for good/)).toBeDefined();
+  await user.click(screen.getByRole("button", { name: "Move and remove" }));
+  await screen.findByText(/^1 item in the Trash/);
+  expect(screen.getByText(/^Removed: 1 item/)).toBeDefined();
+  expect(calls).toEqual(["trash Hugging Face models", "clean Docker build cache"]);
+});
+
+test("a folder takes its parts with it, and a part that stays keeps the folder", async () => {
+  const api = demoApi(0);
+  const trash = vi.spyOn(api, "trash");
+  const user = await scanned(api);
+  await user.click(screen.getByRole("button", { name: "By size" }));
+  const folder = () => screen.getByRole("checkbox", { name: /^holiday-film(?!\/)/ });
+  const part = () => screen.getByRole("checkbox", { name: /^holiday-film\/raw/ });
+  const ticked = () => [folder(), part()].map((box) => box.getAttribute("aria-checked"));
+  await user.click(folder());
+  expect(ticked()).toEqual(["true", "true"]);
+  await user.click(part());
+  expect(ticked()).toEqual(["false", "false"]);
+  await user.click(folder());
+  await user.click(screen.getByRole("button", { name: /^Free up/ }));
+  // One move, with the size of everything inside.
+  await screen.findByText(/^1 item for the Trash/);
+  expect(screen.getByText(/That is 22\.3.GB/)).toBeDefined();
+  await user.click(screen.getByRole("button", { name: "Move and remove" }));
+  await screen.findByText(/^1 item in the Trash/);
+  expect(trash.mock.calls[0]?.[1].map(demoName)).toEqual(["holiday-film"]);
+});
+
+test("Docker data is deleted only after its own confirmation", async () => {
+  const api = demoApi(0);
+  const clean = vi.spyOn(api, "clean");
+  const trash = vi.spyOn(api, "trash");
+  const erase = vi.spyOn(api, "erase");
+  const user = await scanned(api);
+  await user.click(screen.getByRole("checkbox", { name: "Select: Docker volumes" }));
+  await user.click(screen.getByRole("button", { name: /^Free up/ }));
+  const go = () => screen.getByRole<HTMLButtonElement>("button", { name: "Remove now" });
+  expect(screen.getByText("2 items from Docker, with no way back")).toBeDefined();
+  expect(screen.getByText(/Looks like a PostgreSQL database/)).toBeDefined();
+  expect(go().disabled).toBe(true);
+  await user.click(screen.getByRole("checkbox", { name: "I do not need this data any more" }));
+  // The answer does not outlive this screen.
+  await user.click(screen.getByRole("button", { name: "Back" }));
+  await user.click(screen.getByRole("button", { name: /^Free up/ }));
+  expect(go().disabled).toBe(true);
+  await user.click(screen.getByRole("checkbox", { name: "I do not need this data any more" }));
+  await user.click(go());
+  await screen.findByText(/Done/);
+  expect(erase.mock.calls[0]?.[1].map(demoName)).toEqual(["shop_postgres", "volume 92eab2ff0acc"]);
+  expect(clean.mock.calls[0]?.[1].map(demoName)).not.toContain("shop_postgres");
+  expect(trash).not.toHaveBeenCalled();
+});
+
+test("memory on the disk has its own row, a hint and no box", async () => {
+  const user = await scanned(demoApi(0));
+  await user.click(screen.getByRole("button", { name: /^Memory on the disk/ }));
+  expect(
+    screen.getByText("Comes back after a restart, or when you close big programs"),
+  ).toBeDefined();
+  expect(screen.queryByRole("checkbox", { name: /Memory/ })).toBeNull();
+});
+
+test("questions can be listed from the biggest", async () => {
+  const user = await scanned(demoApi(0));
+  await user.click(screen.getByRole("button", { name: "By size" }));
+  const section = screen.getByRole("region", { name: "You decide" });
+  const sizes = within(section)
+    .getAllByRole("listitem")
+    .map((row) => Number(row.textContent?.match(/([\d.]+)\u00a0GB$/)?.[1]));
+  expect(sizes[0]).toBe(31);
+  expect(sizes.filter((n) => n >= 1)).toEqual(sizes.filter((n) => n >= 1).sort((a, b) => b - a));
+});
+
 test("the way back from the confirmation keeps the choice and removes nothing", async () => {
   const api = demoApi(0);
   const clean = vi.spyOn(api, "clean");
@@ -59,10 +172,11 @@ test("the way back from the confirmation keeps the choice and removes nothing", 
   expect(clean).not.toHaveBeenCalled();
 });
 
-test("items that need a decision cannot be ticked and say why", async () => {
+test("questions start unticked and say why", async () => {
   const user = await scanned(demoApi(0));
   const section = screen.getByRole("region", { name: "You decide" });
-  expect(within(section).queryByRole("checkbox")).toBeNull();
+  const boxes = within(section).getAllByRole("checkbox");
+  expect(boxes.every((box) => box.getAttribute("aria-checked") === "false")).toBe(true);
   await user.click(within(section).getByRole("button", { name: /Leftovers of programs/ }));
   expect(within(section).getByText(/May belong to Pi Roam/)).toBeDefined();
 });

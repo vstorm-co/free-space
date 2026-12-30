@@ -10,10 +10,10 @@ use std::{
 };
 
 use freespace_rules::{
-    App, Candidate, Catalog, Kind, Machine, OpenPath, Report, Topic, analyse, scan_options,
+    App, Candidate, Catalog, Kind, Machine, OpenPath, Report, Scratch, Topic, analyse, scan_options,
 };
 use freespace_scan::scan;
-use freespace_verdict::{Doubt, Hold, Verdict};
+use freespace_verdict::{Doubt, Hold, Restore, Verdict};
 
 const DAY: u64 = 86_400;
 
@@ -70,6 +70,7 @@ impl Home {
             apps: self.apps.clone(),
             disk_used: None,
             full_access: false,
+            scratch: Scratch::default(),
             open: self.open.clone(),
             ask_about_files: false,
             check_docker: false,
@@ -521,8 +522,463 @@ fn a_project_is_a_question_only_after_a_long_break() {
     );
     assert_eq!(
         doubts(only(&home.report(200), Kind::Project)),
-        [Doubt::NotUsedFor { days: 200 }, Doubt::CannotBeRestored]
+        [
+            Doubt::NotUsedFor { days: 200 },
+            Doubt::FilesOnlyHere { files: 1 },
+            Doubt::CommitsOnlyInLocalBranch,
+            Doubt::CannotBeRestored
+        ]
     );
+}
+
+#[test]
+fn an_old_project_tells_whether_the_server_has_everything() {
+    let home = Home::with_worktree();
+    home.git(
+        "code/app",
+        &[
+            "worktree",
+            "remove",
+            "--force",
+            "../../.codex/worktrees/task",
+        ],
+    );
+    home.write("code/app/big.bin", 60_000_000);
+    home.git("code/app", &["add", "."]);
+    home.git("code/app", &["commit", "-qm", "big"]);
+    let old = Doubt::NotUsedFor { days: 200 };
+    assert_eq!(
+        doubts(only(&home.report(200), Kind::Project)),
+        [
+            old.clone(),
+            Doubt::CommitsOnlyInLocalBranch,
+            Doubt::CannotBeRestored
+        ]
+    );
+
+    home.git("code/app", &["push", "-q", "origin", "main"]);
+    let report = home.report(200);
+    let found = only(&report, Kind::Project);
+    assert_eq!(doubts(found), std::slice::from_ref(&old));
+    assert_eq!(found.evidence.restore, Restore::Command("git clone".into()));
+
+    home.write("code/app/.env", 10);
+    home.write("code/app/note.txt", 10);
+    assert_eq!(
+        doubts(only(&home.report(200), Kind::Project)),
+        [
+            old.clone(),
+            Doubt::FilesOnlyHere { files: 2 },
+            Doubt::CannotBeRestored
+        ]
+    );
+
+    // A stash is only here too.
+    fs::remove_file(home.path.join("code/app/.env")).unwrap();
+    home.git("code/app", &["add", "."]);
+    home.git("code/app", &["stash", "-q"]);
+    assert_eq!(
+        doubts(only(&home.report(200), Kind::Project)),
+        [
+            old,
+            Doubt::CommitsOnlyInLocalBranch,
+            Doubt::CannotBeRestored
+        ]
+    );
+}
+
+#[test]
+fn big_dependencies_of_an_active_project_are_a_question() {
+    let home = Home::new();
+    home.write("code/shop/node_modules/lib.js", 60_000_000);
+    home.write("code/shop/package-lock.json", 10);
+    home.write("code/cli/.venv/big", 110_000_000);
+    home.write("code/cli/.venv/pyvenv.cfg", 10);
+    home.write("code/cli/main.py", 10);
+    // Small, or without a sure way back.
+    let none = |report: &Report| {
+        let mut all = report.candidates.iter();
+        !all.any(|c| c.kind == Kind::ProjectDependencies)
+    };
+    assert!(none(&home.report(5)));
+    home.write("code/shop/node_modules/big.js", 110_000_000);
+    let report = home.report(5);
+    let found = only(&report, Kind::ProjectDependencies);
+    assert_eq!(doubts(found), [Doubt::ChangedRecently { days: 5 }]);
+    assert_eq!(found.evidence.restore, Restore::Command("npm ci".into()));
+}
+
+#[test]
+fn a_worktree_that_stays_still_offers_what_fills_it() {
+    let home = Home::with_worktree();
+    // Next to the project, as people make them by hand.
+    home.git(
+        "code/app",
+        &["worktree", "add", "-q", "--detach", "../app-we123"],
+    );
+    for place in ["code/app-we123", TASK] {
+        home.write(&format!("{place}/package-lock.json"), 10);
+        home.write(&format!("{place}/new.py"), 2_000_000);
+        home.write(&format!("{place}/node_modules/big.js"), 110_000_000);
+        home.write(&format!("{place}/media/film.bin"), 120_000_000);
+    }
+    let report = home.report(30);
+    let worktrees: Vec<_> = report
+        .candidates
+        .iter()
+        .filter(|c| c.kind == Kind::Worktree)
+        .collect();
+    assert_eq!(worktrees.len(), 2);
+    for worktree in worktrees {
+        assert_eq!(worktree.worktree_of.as_deref(), Some("app"));
+        assert_eq!(holds(worktree), [Hold::UnsavedChanges { files: 2 }]);
+        assert!(worktree.allocated < 3_000_000, "{worktree:#?}");
+        let inside = |kind: Kind| {
+            let mut all = report.candidates.iter();
+            all.find(|c| c.kind == kind && c.path().unwrap().starts_with(worktree.path().unwrap()))
+                .unwrap()
+        };
+        let dependencies = inside(Kind::ProjectDependencies);
+        assert!(matches!(dependencies.verdict, Verdict::Safe { .. }));
+        // The second look reads the worktree alone and has to agree.
+        let catalog = Catalog::built_in().unwrap();
+        let again = freespace_rules::recheck(dependencies, &home.machine(30), &catalog);
+        assert_eq!(again.unwrap().unwrap().verdict, dependencies.verdict);
+        let media = inside(Kind::Personal);
+        assert_eq!(media.topic, Some(Topic::OutsideGit));
+        assert_eq!(doubts(media), [Doubt::NotInGit, Doubt::CannotBeRestored]);
+    }
+}
+
+#[test]
+fn big_files_that_git_does_not_keep_are_a_question() {
+    let home = Home::new();
+    home.write("code/shop/main.py", 10);
+    home.write("code/shop/film.bin", 110_000_000);
+    home.write("code/shop/kept.bin", 110_000_000);
+    home.write("code/shop/data/raw/a.bin", 60_000_000);
+    home.write("code/shop/data/raw/b.bin", 60_000_000);
+    home.write("code/shop/data/.env", 10);
+    home.write("code/shop/.cache-of-agents/other/main.bin", 110_000_000);
+    home.write("code/shop/.gitignore", 0);
+    fs::write(
+        home.path.join("code/shop/.gitignore"),
+        "film.bin\ndata/\n.cache-of-agents/\n",
+    )
+    .unwrap();
+    home.git("code/shop", &["init", "-q"]);
+    home.git("code/shop", &["add", "."]);
+    home.git("code/shop", &["commit", "-qm", "start"]);
+    // Another repository inside is not a file of this one.
+    home.git("code/shop/.cache-of-agents/other", &["init", "-q"]);
+    let report = home.report(0);
+    let mut found: Vec<_> = report
+        .candidates
+        .iter()
+        .filter(|c| c.topic == Some(Topic::OutsideGit))
+        .map(|c| (c.name.replace('\\', "/"), doubts(c).to_vec()))
+        .collect();
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        found,
+        [
+            (
+                "shop/data".to_owned(),
+                vec![
+                    Doubt::NotInGit,
+                    Doubt::MayHoldSecrets { files: 1 },
+                    Doubt::CannotBeRestored
+                ]
+            ),
+            (
+                "shop/film.bin".to_owned(),
+                vec![Doubt::NotInGit, Doubt::CannotBeRestored]
+            ),
+        ]
+    );
+}
+
+#[test]
+fn an_older_clone_of_the_same_repository_is_a_question() {
+    let home = Home::with_worktree();
+    home.git(
+        "code",
+        &["clone", "-q", "-b", "main", "../remote", "app-copy"],
+    );
+    home.git(
+        "code/app",
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "git@host.example:team/app.git",
+        ],
+    );
+    home.git(
+        "code/app-copy",
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://host.example/team/app",
+        ],
+    );
+    home.write("code/app-copy/.git/pack", 60_000_000);
+    // `app` was changed later.
+    let old = std::time::SystemTime::now() - Duration::from_secs(20 * DAY);
+    for file in ["main.py", ".gitignore", ".git/logs/HEAD"] {
+        let file = fs::File::options()
+            .append(true)
+            .open(home.path.join("code/app-copy").join(file))
+            .unwrap();
+        file.set_modified(old).unwrap();
+    }
+    let report = home.report(0);
+    let found = only(&report, Kind::Project);
+    assert_eq!(found.name, "app-copy");
+    assert_eq!(
+        doubts(found),
+        [
+            Doubt::CopyOfProject {
+                project: "app".into()
+            },
+            Doubt::NotUsedFor { days: 20 }
+        ]
+    );
+    assert_eq!(found.evidence.restore, Restore::Command("git clone".into()));
+}
+
+#[test]
+fn build_files_of_programs_are_told_by_what_is_around_them() {
+    let home = Home::new();
+    for part in [
+        "Build/a",
+        "ModuleCache.noindex/b",
+        "Logs/c",
+        "phone/Build/d",
+    ] {
+        home.write(&format!("code/phone/build/{part}"), 30_000_000);
+    }
+    home.write(
+        "code/phone/build/SourcePackages/checkouts/lib/.git/HEAD",
+        10,
+    );
+    home.write("code/droid/build/out", 60_000_000);
+    home.write("code/droid/build.gradle.kts", 10);
+    home.write("code/tool/.build/debug", 60_000_000);
+    home.write("code/tool/.build/workspace-state.json", 10);
+    home.write("code/tool/Package.swift", 10);
+    // Nobody knows what made this one.
+    home.write("code/other/build/out", 60_000_000);
+    for project in ["phone", "droid", "tool", "other"] {
+        home.write(&format!("code/{project}/main"), 10);
+    }
+    let report = home.report(30);
+    let mut found: Vec<_> = report
+        .candidates
+        .iter()
+        .filter(|c| matches!(c.verdict, Verdict::Safe { .. }))
+        .map(|c| c.name.replace('\\', "/"))
+        .collect();
+    found.sort();
+    assert_eq!(found, ["droid/build", "phone/build", "tool/.build"]);
+}
+
+#[test]
+fn build_files_of_an_old_website_are_safe() {
+    let home = Home::new();
+    home.write("code/shop/.next/cache/pack", 60_000_000);
+    home.write("code/other/.next/cache/pack", 60_000_000);
+    home.write("code/shop/package.json", 10);
+    home.write("code/other/notes.txt", 10);
+    let report = home.report(30);
+    let found = |name: &str| {
+        let mut all = report.candidates.iter();
+        all.find(|c| c.name == name).unwrap()
+    };
+    assert!(matches!(found("shop/.next").verdict, Verdict::Safe { .. }));
+    // Nothing here says what would build it.
+    assert_eq!(doubts(found("other/.next")), [Doubt::CannotBeRestored]);
+}
+
+#[cfg(not(windows))]
+#[test]
+fn a_browser_cache_inside_program_data_is_safe_only_when_the_program_is_closed() {
+    let mut home = Home::new();
+    let data = "Library/Application Support/Czat";
+    home.programs.insert("czat".into());
+    home.write(&format!("{data}/Cache/Cache_Data/index"), 10);
+    home.write(&format!("{data}/Cache/Cache_Data/f_1"), 60_000_000);
+    home.write(&format!("{data}/Notes/Cache/mine"), 60_000_000);
+    home.write(&format!("{data}/IndexedDB/messages"), 60_000_000);
+    let report = home.report(0);
+    let found = only(&report, Kind::Known);
+    assert!(found.path().unwrap().ends_with("Czat/Cache"));
+    assert!(matches!(found.verdict, Verdict::Safe { .. }));
+    assert!(only(&report, Kind::AppData).allocated >= 120_000_000);
+
+    home.open = home.used(&format!("{data}/IndexedDB/messages"));
+    let expected = [Hold::InUse {
+        by: vec!["node".into()],
+    }];
+    assert_eq!(holds(only(&home.report(0), Kind::Known)), expected);
+    // The second look before a removal reads the cache alone and must notice it too.
+    let catalog = Catalog::built_in().unwrap();
+    let again = freespace_rules::recheck(found, &home.machine(0), &catalog);
+    assert_eq!(holds(&again.unwrap().unwrap()), expected);
+}
+
+#[test]
+fn reading_the_name_of_a_program_is_not_using_it() {
+    let mut home = Home::new();
+    home.write("Applications/Edytor.app/Contents/big", 60_000_000);
+    home.apps.push(App {
+        name: "Edytor".into(),
+        path: home.path.join("Applications/Edytor.app"),
+        id: None,
+    });
+    let inside = "Applications/Edytor.app/Contents";
+    home.open = home.used(&format!("{inside}/Resources/pl.lproj/InfoPlist.strings"));
+    // Spotlight may count the day the test made it as a use.
+    assert!(matches!(
+        doubts(only(&home.report(200), Kind::Program)),
+        [Doubt::NoSignOfUse | Doubt::NotUsedFor { .. }]
+    ));
+    home.open = home.used(&format!("{inside}/MacOS/Edytor"));
+    assert!(matches!(
+        holds(only(&home.report(0), Kind::Program)),
+        [Hold::InUse { .. }]
+    ));
+}
+
+#[test]
+fn a_folder_with_fresh_work_says_when_it_changed() {
+    let home = Home::new();
+    home.write("Desktop/montaz/a.bin", 110_000_000);
+    home.write("Downloads/paczka/a.bin", 110_000_000);
+    let found = |report: &Report, name: &str| {
+        let mut all = report.candidates.iter();
+        all.find(|c| c.name == name).unwrap().clone()
+    };
+    let now = home.report(2);
+    assert_eq!(
+        doubts(&found(&now, "montaz")),
+        [Doubt::ChangedRecently { days: 2 }, Doubt::CannotBeRestored]
+    );
+    assert_eq!(doubts(&found(&now, "paczka")), [Doubt::CannotBeRestored]);
+    let later = home.report(8);
+    assert_eq!(doubts(&found(&later, "montaz")), [Doubt::CannotBeRestored]);
+}
+
+#[test]
+fn a_big_folder_is_also_shown_in_parts() {
+    let mut home = Home::new();
+    home.write("Desktop/film/raw/one.mov", 600_000_000);
+    home.write("Desktop/film/raw/two.mov", 80_000_000);
+    home.write("Desktop/film/out/cut.mov", 300_000_000);
+    home.write("Desktop/film/Edit.fcpbundle/part", 200_000_000);
+    home.write("Desktop/film/notes", 30_000_000);
+    home.open = home.used("Desktop/film/notes");
+    let report = home.report(30);
+    let mut found: Vec<_> = report
+        .candidates
+        .iter()
+        .filter(|c| c.kind == Kind::Personal)
+        .map(|c| (c.name.replace('\\', "/"), c.allocated / 10_000_000))
+        .collect();
+    found.sort();
+    let expected = [
+        ("cut.mov", 30),
+        ("film", 23),
+        ("film/raw", 8),
+        ("one.mov", 60),
+    ];
+    assert_eq!(found, expected.map(|(name, size)| (name.to_owned(), size)));
+    for candidate in &report.candidates {
+        if candidate.name == "film" {
+            assert!(matches!(holds(candidate), [Hold::InUse { .. }]));
+        } else if candidate.kind == Kind::Personal {
+            assert!(matches!(doubts(candidate), [Doubt::UsedAround { .. }, ..]));
+        }
+    }
+}
+
+#[test]
+fn memory_caches_and_old_temporary_files_outside_home_are_told_apart() {
+    let home = Home::new();
+    home.write("vm/swapfile0", 80_000_000);
+    home.write("sleep/sleepimage", 70_000_000);
+    home.write("C/clang/a", 60_000_000);
+    home.write("C/com.apple.metal/a", 60_000_000);
+    home.write("T/build-1/a", 60_000_000);
+    home.write("T/big.bin", 110_000_000);
+    home.write("T/small/a", 1_000_000);
+    let scratch = Scratch {
+        caches: Some(home.path.join("C")),
+        temporary: vec![home.path.join("T")],
+        swap: Some(home.path.join("vm")),
+        sleep: Some(home.path.join("sleep")),
+    };
+    let look = |days: u64| {
+        let machine = Machine {
+            // The folders are outside the home folder.
+            home: home.path.join("me"),
+            scratch: scratch.clone(),
+            ..home.machine(days)
+        };
+        fs::create_dir_all(&machine.home).unwrap();
+        let tree = scan(&home.path, &scan_options(&machine.home)).unwrap();
+        (
+            analyse(&tree, &machine, &Catalog::built_in().unwrap()),
+            machine,
+        )
+    };
+    let (report, machine) = look(5);
+    let find = |name: &str| report.candidates.iter().find(|c| c.name == name);
+    let swap = find("Memory moved to the disk").unwrap();
+    assert_eq!(holds(swap), [Hold::UntilRestart]);
+    assert_eq!(swap.topic, Some(Topic::Memory));
+    assert_eq!(
+        holds(find("Memory saved for sleep").unwrap()),
+        [Hold::PartOfSystem]
+    );
+    for name in ["build-1", "big.bin"] {
+        assert_eq!(doubts(find(name).unwrap()), [Doubt::CannotBeRestored]);
+    }
+    assert!(find("small").is_none() && find("com.apple.metal").is_none());
+    let cache = find("clang").unwrap();
+    assert!(matches!(doubts(cache), [Doubt::Costly { .. }]));
+    // The second look has to know it too.
+    let again = freespace_rules::recheck(cache, &machine, &Catalog::built_in().unwrap());
+    assert_eq!(again.unwrap().unwrap().verdict, cache.verdict);
+
+    let (fresh, _) = look(1);
+    let build = fresh.candidates.iter().find(|c| c.name == "build-1");
+    assert_eq!(holds(build.unwrap()), [Hold::UsedLately { days: 1 }]);
+}
+
+#[test]
+fn an_installer_of_an_installed_program_says_so() {
+    let mut home = Home::new();
+    home.write("Downloads/Pi-Roam-2026.dmg", 110_000_000);
+    home.write("Downloads/Pi-Roam-film.mov", 110_000_000);
+    home.apps.push(App {
+        name: "Pi Roam".into(),
+        path: home.path.join("Applications/Pi Roam.app"),
+        id: None,
+    });
+    let report = home.report(0);
+    let found = |name: &str| {
+        let mut all = report.candidates.iter();
+        all.find(|c| c.name == name).unwrap()
+    };
+    assert_eq!(
+        doubts(found("Pi-Roam-2026.dmg")),
+        [Doubt::AlreadyInstalled {
+            program: "Pi Roam".into()
+        }]
+    );
+    assert_eq!(doubts(found("Pi-Roam-film.mov")), [Doubt::CannotBeRestored]);
 }
 
 #[test]

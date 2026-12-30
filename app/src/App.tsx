@@ -2,12 +2,13 @@ import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { type Api, toFailure } from "./core/api";
 import { certain, total } from "./core/groups";
 import { isLanguage, LANGUAGES, TextContext, useLanguage } from "./core/i18n";
-import type { Item } from "./core/schema";
-import { type Choice, chosen, initial, picked, reduce, type State } from "./core/state";
+import type { CleanEvent, Item, Summary } from "./core/schema";
+import { type Choice, chosen, initial, picked, plan, reduce, type State } from "./core/state";
 import type { Texts } from "./core/text";
 import { Ring, type RingModel, type Segment } from "./ring/Ring";
 import { useTheme } from "./theme";
 import { Button, Logo } from "./ui";
+import { DiskBar } from "./views/DiskBar";
 import { type Handlers, Side } from "./views/Side";
 
 export function App({ api }: { api: Api }) {
@@ -66,16 +67,28 @@ export function App({ api }: { api: Api }) {
     back: () => dispatch({ do: "back" }),
     clean: () => {
       if (state.view !== "confirm") return;
-      const { data, groups, sorting } = state.results;
-      const selected = picked(state.results);
-      // The same order as on screen.
-      const ids = groups.flatMap((g) => g.items.map((i) => i.id)).filter((id) => selected.has(id));
+      const { scan } = state.results.data;
+      const { remove, erase, trash } = plan(state.results);
+      const ids = (items: Item[]) => items.map((item) => item.id);
+      const onEvent = (event: CleanEvent) => dispatch({ do: "clean-event", event });
       dispatch({ do: "clean" });
-      const act = sorting ? api.trash : api.clean;
-      act(data.scan, ids, (event) => dispatch({ do: "clean-event", event })).then(
-        (summary) => dispatch({ do: "cleaned", summary }),
-        fail,
-      );
+      const work = async () => {
+        const steps = [
+          // First, because deleting inside a folder would look like fresh work in it.
+          [api.trash, trash],
+          [api.clean, remove],
+          [api.erase, erase],
+        ] as const;
+        const done: Summary[] = [];
+        for (const [act, items] of steps) {
+          if (items.length === 0 || done.at(-1)?.stopped) continue;
+          done.push(await act(scan, ids(items), onEvent));
+        }
+        const [first, last] = [done[0], done.at(-1)];
+        if (!first || !last) throw new Error("nothing was chosen");
+        return { ...last, before: first.before };
+      };
+      work().then((summary) => dispatch({ do: "cleaned", summary }), fail);
     },
     stop: () => {
       dispatch({ do: "stopping" });
@@ -152,24 +165,27 @@ export function App({ api }: { api: Api }) {
           </Button>
         </header>
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1.15fr)_minmax(360px,1fr)] items-center gap-x-14">
-          <div className="@container-size relative grid h-full min-h-0 place-items-center">
-            <div className="relative aspect-square w-[min(100cqw,100cqh,700px)]">
-              <Ring
-                model={model}
-                onHover={ready ? setHover : null}
-                onPick={ready ? (g) => setOpen(open === g ? null : g) : null}
-              />
-              <div className="@container pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1">
-                <span
-                  className={`text-[13.5cqw] leading-none font-medium tracking-[-0.055em] ${state.view === "scan" || state.view === "clean" ? "tabular-nums" : ""}`}
-                >
-                  {center.value}
-                </span>
-                <span className="text-grey max-w-[36cqw] text-center text-[max(13px,2.5cqw)] leading-tight">
-                  {center.label}
-                </span>
+          <div className="flex h-full min-h-0 flex-col items-center gap-6">
+            <div className="@container-size relative grid min-h-0 w-full flex-1 place-items-center">
+              <div className="relative aspect-square w-[min(100cqw,100cqh,700px)]">
+                <Ring
+                  model={model}
+                  onHover={ready ? setHover : null}
+                  onPick={ready ? (g) => setOpen(open === g ? null : g) : null}
+                />
+                <div className="@container pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1">
+                  <span
+                    className={`text-[13.5cqw] leading-none font-medium tracking-[-0.055em] ${state.view === "scan" || state.view === "clean" ? "tabular-nums" : ""}`}
+                  >
+                    {center.value}
+                  </span>
+                  <span className="text-grey max-w-[36cqw] text-center text-[max(13px,2.5cqw)] leading-tight">
+                    {center.label}
+                  </span>
+                </div>
               </div>
             </div>
+            <DiskBar state={state} />
           </div>
           <div className="flex h-full max-h-190 min-h-0 w-full max-w-120 flex-col justify-center pt-4 pb-2">
             <Side key={state.view} state={state} openGroup={open} on={on} />
@@ -211,14 +227,14 @@ function centerOf(
     case "ready": {
       if (state.results.sorting) return trashCenter(chosen(state.results), text);
       const group = state.results.groups.find((g) => g.key === focus);
+      const { remove, erase, trashed } = plan(state.results);
+      const questions = [...erase, ...trashed];
       // The big number has the same unit as in the list.
       const [value = "", unit = ""] = size(
-        group ? group.allocated : certain(chosen(state.results)),
+        group ? group.allocated : certain(remove) + total(questions),
       ).split("\u00a0");
-      return {
-        value,
-        label: group ? `${unit}, ${words.groups[group.label][0]}` : say.certain(unit),
-      };
+      if (group) return { value, label: `${unit}, ${words.groups[group.label][0]}` };
+      return { value, label: questions.length > 0 ? say.possible(unit) : say.certain(unit) };
     }
     case "clean":
       if (state.results.sorting) return trashCenter(chosen(state.results), text);
@@ -260,18 +276,20 @@ function ringModel(state: State, focus: string | null): RingModel {
     case "done": {
       const { groups, deck, sorting } = state.results;
       const selected = picked(state.results);
+      const trashed = new Set(plan(state.results).trashed.map((item) => item.id));
       const fates = state.view === "clean" || state.view === "done" ? state.fates : null;
       const segments = groups.flatMap((g) =>
         g.items.map((item): Segment => {
-          const fate = fates?.get(item.id)?.is;
+          const fate = fates?.get(item.id);
+          const waits = trashed.has(item.id);
           return {
             id: item.id,
             group: g.key,
             size: item.allocated,
             verdict: item.verdict,
-            selected: selected.has(item.id) && fate !== "refused",
+            selected: selected.has(item.id) && fate?.is !== "refused",
             // The Trash still takes up the space.
-            gone: sorting ? 0 : fate === "removed" ? 1 : fate === "removing" ? 0.6 : 0,
+            gone: waits || !fate ? 0 : fate.is === "removed" ? 1 : fate.is === "removing" ? 0.6 : 0,
           };
         }),
       );

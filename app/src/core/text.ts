@@ -55,13 +55,29 @@ export function texts(words: Words, names: Readonly<Record<string, string>>) {
 
   /** `now` in milliseconds. */
   const explain = (item: Item, now = Date.now()): string => {
+    const about = explainVerdict(item, now);
+    if (item.worktree_of === null) return about;
+    return `${words.explain.worktreeOf(item.worktree_of)}. ${about}`;
+  };
+
+  const explainVerdict = (item: Item, now: number): string => {
     const say = words.explain;
     if (item.kind === "personal" && item.verdict === "decide" && item.modified !== null) {
       const days = Math.max(0, Math.floor((now / 1000 - item.modified) / 86_400));
-      return [days === 0 ? say.changedToday : say.changed(days), ...reasons(item)].join(". ");
+      // The date is said already.
+      const dated = { ...item, doubts: item.doubts.filter((d) => d.code !== "changed_recently") };
+      return [days === 0 ? say.changedToday : say.changed(days), ...reasons(dated)].join(". ");
     }
-    if (item.verdict !== "safe") return reasons(item).join(". ");
     const { restore } = item.evidence;
+    if (item.verdict !== "safe") {
+      const parts = reasons(item);
+      // The way back is what a decision about code depends on.
+      const code = item.kind === "project" || item.kind === "project_dependencies";
+      if (item.verdict === "decide" && code && restore.how === "command") {
+        parts.push(say.restoredBy(restore.command));
+      }
+      return parts.join(". ");
+    }
     const parts = [restore.how === "command" ? say.restoredBy(restore.command) : say.restoredAlone];
     if (item.save_first.length > 0) {
       parts.push(say.saves(item.save_first.slice(0, 2).join(", "), item.save_first.length - 2));
