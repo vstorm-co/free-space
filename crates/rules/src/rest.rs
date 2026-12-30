@@ -5,17 +5,22 @@ use std::path::Path;
 use freespace_scan::{DirId, Tree};
 use freespace_verdict::{Doubt, Evidence, Hold, Restore, Usage};
 
-use crate::{Candidate, Kind, Location, Machine, Topic};
+use crate::{
+    Candidate, Kind, Location, Machine, Topic,
+    places::{self, Place},
+};
 
 const SMALLEST: u64 = 50_000_000;
 
 /// Folders whose every child belongs to one program.
-const SHARED: [&str; 5] = [
+const SHARED: [&str; 7] = [
     "Library/Application Support",
     "Library/Containers",
     "Library/Group Containers",
     ".local/share",
     ".cache",
+    ".var/app",
+    "snap",
 ];
 
 /// Data of programs that are installed. Programs should clean it by themselves.
@@ -70,17 +75,25 @@ pub(crate) fn caches(tree: &Tree, machine: &Machine) -> Vec<Candidate> {
 /// Leftovers of the user's places and of the parts of the system.
 /// Inner places come first, because outer ones do not count them again.
 pub(crate) fn places(tree: &Tree, machine: &Machine) -> Vec<Candidate> {
-    let in_home = [
-        ("Desktop", "Small files on the Desktop"),
-        ("Documents", "Small files in Documents"),
-        ("Downloads", "Small downloads"),
-        ("Movies", "Small files in Movies"),
-        ("Music", "Small files in Music"),
-        ("Pictures", "Small files in Pictures"),
-        ("Library", "Small program data"),
-        ("", "Small files in the home folder"),
-    ]
-    .map(|(path, name)| (machine.home.join(path), name, Hold::ManySmallPieces));
+    let own = places::of(&machine.home)
+        .into_iter()
+        .map(|(place, folder)| {
+            let name = match place {
+                Place::Desktop => "Small files on the Desktop",
+                Place::Documents => "Small files in Documents",
+                Place::Downloads => "Small downloads",
+                Place::Movies => "Small files in Movies",
+                Place::Music => "Small files in Music",
+                Place::Pictures => "Small files in Pictures",
+            };
+            (folder, name)
+        });
+    let in_home = own
+        .chain([
+            (machine.home.join("Library"), "Small program data"),
+            (machine.home.clone(), "Small files in the home folder"),
+        ])
+        .map(|(path, name)| (path, name, Hold::ManySmallPieces));
     let brew = Hold::BelongsToProgram {
         program: "Homebrew".into(),
     };
@@ -98,10 +111,8 @@ pub(crate) fn places(tree: &Tree, machine: &Machine) -> Vec<Candidate> {
     ]
     .map(|(path, name, hold)| (Path::new(path).to_path_buf(), name, hold));
     in_home
-        .into_iter()
         .chain(outside)
         .filter_map(|(path, name, hold)| {
-            // `join("")` leaves a slash at the end, which `find` does not mind.
             let id = tree.find(&path)?;
             Some(keep(Kind::System, name.into(), tree, id, hold))
         })

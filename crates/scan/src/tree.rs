@@ -72,8 +72,8 @@ pub struct Dir {
     /// Space taken by everything below. A hard-linked file counts once per scan.
     pub allocated: u64,
     /// Space that deleting the files below one by one is certain to give back.
-    /// Meaningful only for scans with [`crate::ScanOptions::exclusive`].
-    pub exclusive: u64,
+    /// `None` where [`crate::ScanOptions::exclusive`] did not ask for it.
+    pub exclusive: Option<u64>,
     pub files: u64,
     /// Newest file write below, in seconds since the Unix epoch.
     pub modified: Option<i64>,
@@ -129,7 +129,8 @@ impl Tree {
             let (head, tail) = dirs.split_at_mut(i);
             let (up, child) = (&mut head[parent.index()], &tail[0]);
             up.allocated += child.allocated;
-            up.exclusive += child.exclusive;
+            // Measuring always covers everything below, so only complete sums are kept.
+            up.exclusive = up.exclusive.map(|sum| sum + child.exclusive.unwrap_or(0));
             up.files += child.files;
             up.modified = up.modified.max(child.modified);
             up.secrets += child.secrets;

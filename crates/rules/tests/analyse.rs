@@ -61,9 +61,9 @@ impl Home {
     }
 
     /// Looks at the home `days` from now, so that everything in it has aged.
-    fn report(&self, days: u64) -> Report {
+    fn machine(&self, days: u64) -> Machine {
         let now = SystemTime::now() + Duration::from_secs(days * DAY);
-        let machine = Machine {
+        Machine {
             home: self.path.clone(),
             now: now.duration_since(UNIX_EPOCH).unwrap().as_secs() as i64,
             programs: self.programs.clone(),
@@ -72,7 +72,11 @@ impl Home {
             full_access: false,
             open: self.open.clone(),
             check_docker: false,
-        };
+        }
+    }
+
+    fn report(&self, days: u64) -> Report {
+        let machine = self.machine(days);
         let tree = scan(&self.path, &scan_options(&self.path)).unwrap();
         analyse(&tree, &machine, &Catalog::built_in().unwrap())
     }
@@ -552,4 +556,121 @@ fn programs_in_the_home_folder_are_programs() {
     let report = home.report(0);
     assert_eq!(only(&report, Kind::Program).name, "Editor");
     assert!(!report.candidates.iter().any(|c| c.kind == Kind::Personal));
+}
+
+#[test]
+fn every_place_of_a_known_cache_is_found() {
+    let home = Home::new();
+    home.write(".cache/composer/a", 12_000_000);
+    home.write("Library/Caches/composer/a", 12_000_000);
+    let report = home.report(0);
+    let found = report.candidates.iter().filter(|c| c.kind == Kind::Known);
+    assert_eq!(found.count(), 2, "{:#?}", report.candidates);
+}
+
+#[test]
+fn stores_with_their_own_tidying_up_are_never_offered() {
+    let home = Home::new();
+    home.write(
+        ".local/share/containers/storage/volumes/db/data",
+        30_000_000,
+    );
+    home.write(".lima/default/disk", 30_000_000);
+    home.write(".var/app/org.gimp.GIMP/data", 60_000_000);
+    let report = home.report(400);
+    let named = |name: &str| report.candidates.iter().find(|c| c.name == name).unwrap();
+    for (name, program) in [
+        ("Podman images and volumes", "Podman"),
+        ("Lima virtual machines", "Lima"),
+    ] {
+        assert_eq!(
+            holds(named(name)),
+            [Hold::BelongsToProgram {
+                program: program.into()
+            }]
+        );
+    }
+    // The program is gone, but its documents may be the only copy.
+    assert_eq!(
+        doubts(named("org.gimp.GIMP")),
+        [Doubt::OwnerNotFound, Doubt::CannotBeRestored]
+    );
+    let all = report.candidates.iter();
+    assert!(!all.clone().any(|c| c.name == ".var" || c.name == ".local"));
+    assert!(
+        !all.clone()
+            .any(|c| matches!(c.verdict, Verdict::Safe { .. }))
+    );
+}
+
+#[test]
+fn data_of_an_installed_flatpak_program_stays() {
+    let mut home = Home::new();
+    home.write(".var/app/org.gimp.GIMP/data", 60_000_000);
+    home.write("snap/firefox/common/profile", 160_000_000);
+    home.programs.insert("orggimpgimp".into());
+    let report = home.report(400);
+    for name in ["org.gimp.GIMP", "firefox"] {
+        let found = report.candidates.iter().find(|c| c.name == name).unwrap();
+        assert_eq!(found.kind, Kind::AppData, "{name}");
+    }
+    assert!(!report.candidates.iter().any(|c| c.kind == Kind::Personal));
+}
+
+#[test]
+fn places_with_names_in_another_language_are_the_users_own() {
+    let home = Home::new();
+    fs::create_dir_all(home.path.join(".config")).unwrap();
+    let settings = "XDG_DOWNLOAD_DIR=\"$HOME/Pobrane\"\n";
+    fs::write(home.path.join(".config/user-dirs.dirs"), settings).unwrap();
+    home.write("Pobrane/film/part", 120_000_000);
+    let report = home.report(0);
+    let found = only(&report, Kind::Personal);
+    assert_eq!(
+        (found.name.as_str(), found.topic),
+        ("film", Some(Topic::Downloads))
+    );
+}
+
+#[test]
+fn an_environment_inside_a_cache_is_a_question() {
+    let home = Home::new();
+    home.write(".cache/pypoetry/virtualenvs/app/lib.py", 30_000_000);
+    let report = home.report(400);
+    let found = only(&report, Kind::Known);
+    assert_eq!(found.name, "Poetry environments");
+    assert!(matches!(doubts(found), [Doubt::Costly { .. }]));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cache_that_environments_are_linked_to_is_a_question() {
+    let home = Home::new();
+    home.write(".cache/uv/archive/blob", 12_000_000);
+    let env = home.path.join("code/app/.venv");
+    let package = env.join("lib/python3.13/site-packages/x-1.dist-info");
+    fs::create_dir_all(&package).unwrap();
+    fs::write(env.join("pyvenv.cfg"), "").unwrap();
+    let metadata = package.join("METADATA");
+    fs::write(&metadata, "").unwrap();
+    assert!(matches!(
+        only(&home.report(0), Kind::Known).verdict,
+        Verdict::Safe { .. }
+    ));
+
+    fs::remove_file(&metadata).unwrap();
+    std::os::unix::fs::symlink(home.path.join(".cache/uv/archive/blob"), &metadata).unwrap();
+    let report = home.report(0);
+    let found = only(&report, Kind::Known);
+    assert!(matches!(doubts(found), [Doubt::Costly { .. }]));
+    // The second look reads only the cache, and must not forget what the scan saw.
+    let again = freespace_rules::recheck(
+        found,
+        &home.machine(0),
+        &freespace_rules::Catalog::built_in().unwrap(),
+    );
+    assert!(matches!(
+        again.unwrap().unwrap().verdict,
+        Verdict::Decide { .. }
+    ));
 }

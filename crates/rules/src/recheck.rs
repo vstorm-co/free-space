@@ -4,8 +4,11 @@ use std::{
 };
 
 use freespace_scan::{ScanOptions, Tree, scan};
+use freespace_verdict::{Doubt, judge};
 
-use crate::{Candidate, Catalog, Kind, Location, Machine, deps, docker, git, known, worktrees};
+use crate::{
+    Candidate, Catalog, Kind, Location, Machine, deps, docker, environments, git, known, worktrees,
+};
 
 /// Looks at one candidate again, as it is now. `None` when it is gone or no longer
 /// qualifies, and for kinds that are always left to the user.
@@ -35,7 +38,15 @@ pub fn recheck(
     };
     let mut found = look(candidate.kind, path, &tree, machine, catalog);
     if let Some(found) = &mut found {
-        crate::measure_exclusive(found);
+        // The links are outside this folder, so only the whole scan could see them.
+        let linked = Doubt::Costly {
+            reason: environments::LINKED.into(),
+        };
+        if candidate.evidence.doubts.contains(&linked) && !found.evidence.doubts.contains(&linked) {
+            found.evidence.doubts.push(linked);
+            found.verdict = judge(&found.evidence);
+        }
+        crate::measure_exclusive(found, None);
     }
     Ok(found)
 }

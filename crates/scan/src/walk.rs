@@ -1,10 +1,10 @@
 use std::{
     collections::HashSet,
-    fs, io,
+    fmt, fs, io,
     num::NonZeroUsize,
     path::{Path, PathBuf},
     sync::{
-        Condvar, Mutex, MutexGuard, PoisonError,
+        Arc, Condvar, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicU64, Ordering},
     },
     thread,
@@ -12,7 +12,8 @@ use std::{
 
 use crate::{
     class::Class,
-    list::{Buffer, Entry, Kind, list},
+    disk::has_snapshots,
+    list::{Buffer, Entry, Kind, Measure, list},
     tree::{Dir, DirId, LargeFile, Markers, Tree},
 };
 
@@ -24,8 +25,38 @@ pub struct ScanOptions {
     pub exclude_suffixes: Vec<String>,
     /// Files at least this big are listed in [`Tree::large_files`].
     pub large_file: u64,
-    /// Also find out how much space is shared with other files. Twice as slow.
-    pub exclusive: bool,
+    /// Where to find out how much space is shared with other files. Twice as slow there.
+    pub exclusive: Exclusive,
+}
+
+/// Folders in which [`Dir::exclusive`] is measured, always with everything below them.
+#[derive(Clone, Default)]
+pub enum Exclusive {
+    #[default]
+    Nowhere,
+    Everywhere,
+    /// Folders for whose path this is true, and linked git worktrees.
+    In(Arc<dyn Fn(&Path) -> bool + Send + Sync>),
+}
+
+impl Exclusive {
+    fn covers(&self, path: &Path) -> bool {
+        match self {
+            Self::Nowhere => false,
+            Self::Everywhere => true,
+            Self::In(is_wanted) => is_wanted(path),
+        }
+    }
+}
+
+impl fmt::Debug for Exclusive {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Nowhere => "Nowhere",
+            Self::Everywhere => "Everywhere",
+            Self::In(_) => "In(..)",
+        })
+    }
 }
 
 impl Default for ScanOptions {
@@ -34,7 +65,7 @@ impl Default for ScanOptions {
             exclude: vec![],
             exclude_suffixes: vec![],
             large_file: 100_000_000,
-            exclusive: false,
+            exclusive: Exclusive::Nowhere,
         }
     }
 }
@@ -70,8 +101,15 @@ impl Progress {
     }
 }
 
+struct Job {
+    id: DirId,
+    path: PathBuf,
+    /// Measure how much space is shared with other files.
+    exclusive: bool,
+}
+
 struct State {
-    todo: Vec<(DirId, PathBuf)>,
+    todo: Vec<Job>,
     dirs: Vec<Dir>,
     large_files: Vec<LargeFile>,
     skipped: Vec<Skipped>,
@@ -85,6 +123,8 @@ struct Shared<'a> {
     options: &'a ScanOptions,
     progress: &'a Progress,
     device: Option<u64>,
+    /// What to do in folders covered by [`ScanOptions::exclusive`].
+    measure: Measure,
 }
 
 impl Shared<'_> {
@@ -111,7 +151,11 @@ pub fn scan_with(root: &Path, options: &ScanOptions, progress: &Progress) -> io:
     fs::read_dir(&root)?;
     let shared = Shared {
         state: Mutex::new(State {
-            todo: vec![(DirId(0), root.clone())],
+            todo: vec![Job {
+                id: DirId(0),
+                path: root.clone(),
+                exclusive: options.exclusive.covers(&root),
+            }],
             dirs: vec![empty_dir(root.clone().into_os_string(), None)],
             large_files: vec![],
             skipped: vec![],
@@ -122,6 +166,11 @@ pub fn scan_with(root: &Path, options: &ScanOptions, progress: &Progress) -> io:
         options,
         progress,
         device: device_of(&root)?,
+        measure: if has_snapshots(&root) {
+            Measure::Exactly
+        } else {
+            Measure::ByFlags
+        },
     };
     let workers = thread::available_parallelism().map_or(4, NonZeroUsize::get);
     thread::scope(|scope| {
@@ -144,14 +193,33 @@ pub fn scan_with(root: &Path, options: &ScanOptions, progress: &Progress) -> io:
 fn work(shared: &Shared<'_>) {
     let mut buffer = Buffer::default();
     let mut entries = vec![];
-    while let Some((id, path)) = next(shared) {
-        let result = list(&path, shared.options.exclusive, &mut buffer, &mut entries);
-        let found = sort_out(shared, id, &path, &mut entries);
-        record(shared, id, path, result.err(), found);
+    while let Some(mut job) = next(shared) {
+        let mut result = list(
+            &job.path,
+            if job.exclusive {
+                shared.measure
+            } else {
+                Measure::No
+            },
+            &mut buffer,
+            &mut entries,
+        );
+        // Whether a folder is a worktree shows only after reading it.
+        if !job.exclusive
+            && matches!(shared.options.exclusive, Exclusive::In(_))
+            && entries
+                .iter()
+                .any(|e| Markers::of(&e.name, e.kind != Kind::Other) == Markers::GIT_FILE)
+        {
+            job.exclusive = true;
+            result = list(&job.path, shared.measure, &mut buffer, &mut entries);
+        }
+        let found = sort_out(shared, job.id, &job.path, &mut entries);
+        record(shared, job, result.err(), found);
     }
 }
 
-fn next(shared: &Shared<'_>) -> Option<(DirId, PathBuf)> {
+fn next(shared: &Shared<'_>) -> Option<Job> {
     let mut state = shared.lock();
     loop {
         if let Some(job) = state.todo.pop() {
@@ -246,13 +314,8 @@ fn skip_reason(shared: &Shared<'_>, path: &Path, entry: &Entry) -> Option<SkipRe
     }
 }
 
-fn record(
-    shared: &Shared<'_>,
-    id: DirId,
-    path: PathBuf,
-    error: Option<io::Error>,
-    mut found: Found,
-) {
+fn record(shared: &Shared<'_>, job: Job, error: Option<io::Error>, mut found: Found) {
+    let id = job.id;
     let mut guard = shared.lock();
     let state = &mut *guard;
     for (inode, bytes) in found.linked {
@@ -270,14 +333,14 @@ fn record(
         .fetch_add(found.allocated, Ordering::Relaxed);
     if let Some(error) = &error {
         found.skipped.push(Skipped {
-            path,
+            path: job.path,
             reason: SkipReason::Unreadable(error.kind()),
         });
     }
     let dir = &mut state.dirs[id.index()];
     dir.markers = found.markers;
     dir.allocated = found.allocated;
-    dir.exclusive = found.exclusive;
+    dir.exclusive = job.exclusive.then_some(found.exclusive);
     dir.files = found.files;
     dir.secrets = found.secrets;
     dir.modified = found.modified;
@@ -287,8 +350,13 @@ fn record(
     state.large_files.append(&mut found.large_files);
     for (entry, path) in found.dirs {
         let child = DirId(state.dirs.len() as u32);
+        let exclusive = job.exclusive || shared.options.exclusive.covers(&path);
         state.dirs.push(empty_dir(entry.name, Some(id)));
-        state.todo.push((child, path));
+        state.todo.push(Job {
+            id: child,
+            path,
+            exclusive,
+        });
     }
     state.busy -= 1;
     drop(guard);
@@ -301,7 +369,7 @@ fn empty_dir(name: std::ffi::OsString, parent: Option<DirId>) -> Dir {
         parent,
         markers: Markers::default(),
         allocated: 0,
-        exclusive: 0,
+        exclusive: None,
         files: 0,
         modified: None,
         secrets: 0,

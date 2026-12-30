@@ -32,6 +32,16 @@ pub(crate) struct Entry {
     pub device: Option<u64>,
 }
 
+/// How to find out what a file shares with others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) enum Measure {
+    No,
+    /// From flags where they settle it. They say nothing about snapshots of the disk.
+    ByFlags,
+    Exactly,
+}
+
 /// Reusable per-thread memory for directory listings.
 #[derive(Default)]
 pub(crate) struct Buffer {
@@ -41,18 +51,18 @@ pub(crate) struct Buffer {
 
 pub(crate) fn list(
     dir: &Path,
-    exclusive: bool,
+    measure: Measure,
     buffer: &mut Buffer,
     out: &mut Vec<Entry>,
 ) -> io::Result<()> {
     out.clear();
     #[cfg(target_os = "macos")]
     {
-        macos::list(dir, exclusive, &mut buffer.words, out)
+        macos::list(dir, measure, &mut buffer.words, out)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (exclusive, buffer);
+        let _ = (measure, buffer);
         portable::list(dir, out)
     }
 }
@@ -81,7 +91,13 @@ mod tests {
             )
         };
         let (mut fast, mut slow) = (vec![], vec![]);
-        list(dir.path(), true, &mut Buffer::default(), &mut fast).unwrap();
+        list(
+            dir.path(),
+            Measure::Exactly,
+            &mut Buffer::default(),
+            &mut fast,
+        )
+        .unwrap();
         portable::list(dir.path(), &mut slow).unwrap();
         let mut fast: Vec<_> = fast.iter().map(key).collect();
         let mut slow: Vec<_> = slow.iter().map(key).collect();

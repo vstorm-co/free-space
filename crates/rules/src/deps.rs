@@ -28,6 +28,15 @@ const PYTHON: &[(&str, &str)] = &[
 ];
 const RUST: &[(&str, &str)] = &[("Cargo.toml", "cargo build")];
 
+/// A quick look at the path alone.
+pub(crate) fn may_be_dependencies(path: &Path, home: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default();
+    ["node_modules", ".venv", "venv", "target"]
+        .iter()
+        .any(|n| *n == name)
+        && path.parent().is_some_and(|p| in_visible_project(p, home))
+}
+
 pub(crate) fn find(tree: &Tree, machine: &Machine) -> Vec<Candidate> {
     tree.iter()
         .filter(|(_, dir)| dir.allocated >= SMALLEST)

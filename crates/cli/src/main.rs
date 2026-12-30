@@ -130,7 +130,7 @@ fn show(home: Option<PathBuf>, json: bool, no_docker: bool, all: bool) -> io::Re
     let catalog = Catalog::built_in().map_err(io::Error::other)?;
     let machine = Machine::current(&home, !no_docker)?;
 
-    let (root, options) = scan_root(&machine);
+    let (root, options) = scan_root(&machine, &catalog);
     let tree = scan(root, &options)?;
     let report = analyse(&tree, &machine, &catalog);
     let (unreadable, skipped): (Vec<&Skipped>, Vec<&Skipped>) = tree

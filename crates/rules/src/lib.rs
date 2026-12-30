@@ -4,12 +4,14 @@
 mod catalog;
 mod deps;
 mod docker;
+mod environments;
 mod git;
 mod known;
 mod machine;
 mod names;
 mod orphans;
 mod personal;
+mod places;
 #[cfg(target_os = "linux")]
 mod proc;
 mod process;
@@ -20,9 +22,13 @@ mod rest;
 mod time;
 mod worktrees;
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    thread,
+};
 
-use freespace_scan::{DirId, ScanOptions, Tree, knows_shared_space, scan};
+use freespace_scan::{DirId, Exclusive, ScanOptions, Tree, knows_shared_space, scan};
 use freespace_verdict::{Doubt, Evidence, Verdict, judge};
 use serde::Serialize;
 
@@ -144,7 +150,7 @@ pub fn data_dir(home: &Path) -> PathBuf {
 }
 
 /// The whole disk, or only the home folder when [`Machine::disk_used`] is not set.
-pub fn scan_root(machine: &Machine) -> (&Path, ScanOptions) {
+pub fn scan_root<'a>(machine: &'a Machine, catalog: &Catalog) -> (&'a Path, ScanOptions) {
     let mut options = if machine.full_access {
         // Cloud folders may start downloads even when they may be opened.
         ScanOptions {
@@ -157,6 +163,15 @@ pub fn scan_root(machine: &Machine) -> (&Path, ScanOptions) {
     } else {
         scan_options(&machine.home)
     };
+    // Measured on the way, because reading these folders again would take half as long
+    // as the whole scan.
+    if knows_shared_space(&machine.home) {
+        let known = catalog.may_be_safe(&machine.home);
+        let home = machine.home.clone();
+        options.exclusive = Exclusive::In(Arc::new(move |path| {
+            known.contains(path) || deps::may_be_dependencies(path, &home)
+        }));
+    }
     if machine.disk_used.is_none() {
         return (&machine.home, options);
     }
@@ -210,25 +225,33 @@ pub fn analyse_with(
     announce: &mut dyn FnMut(Phase),
 ) -> Report {
     announce(Phase::Checking);
-    let docker = docker::find(machine);
+    let (docker, all_found) = thread::scope(|scope| {
+        // Docker may take seconds to answer.
+        let docker = scope.spawn(|| docker::find(machine));
+        let found = [
+            worktrees::find(tree, machine),
+            known::find(tree, machine, catalog),
+            deps::find(tree, machine),
+            projects::find(tree, machine),
+            personal::find(tree, machine),
+            orphans::find(tree, machine, catalog),
+            programs::find(tree, machine),
+            rest::caches(tree, machine),
+            rest::app_data(tree, machine),
+            rest::places(tree, machine),
+        ];
+        let docker = docker
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+        (docker, found)
+    });
     let mut candidates = vec![];
-    for found in [
-        worktrees::find(tree, machine),
-        known::find(tree, machine, catalog),
-        deps::find(tree, machine),
-        projects::find(tree, machine),
-        personal::find(tree, machine),
-        orphans::find(tree, machine, catalog),
-        programs::find(tree, machine),
-        rest::caches(tree, machine),
-        rest::app_data(tree, machine),
-        rest::places(tree, machine),
-    ] {
+    for found in all_found {
         add_without_overlap(&mut candidates, found);
     }
     announce(Phase::Measuring);
     for candidate in &mut candidates {
-        measure_exclusive(candidate);
+        measure_exclusive(candidate, Some(tree));
     }
     if let Some(store) = &docker.store {
         take_out(&mut candidates, store, &docker.candidates);
@@ -257,17 +280,21 @@ fn take_out(candidates: &mut [Candidate], store: &Path, inside: &[Candidate]) {
     }
 }
 
-fn measure_exclusive(candidate: &mut Candidate) {
+/// Takes the answer from `tree` when that scan measured the folder.
+fn measure_exclusive(candidate: &mut Candidate, tree: Option<&Tree>) {
     let Some(path) = candidate.path() else { return };
     if !matches!(candidate.verdict, Verdict::Safe { .. }) || !knows_shared_space(path) {
         return;
     }
-    // The folder may disappear after the first scan. The size then stays unmeasured.
-    let options = ScanOptions {
-        exclusive: true,
-        ..ScanOptions::default()
-    };
-    let measured = scan(path, &options).ok().map(|tree| tree.total().exclusive);
+    let known = tree.and_then(|tree| tree.dir(tree.find(path)?).exclusive);
+    let measured = known.or_else(|| {
+        // The folder may disappear after the first scan. The size then stays unmeasured.
+        let options = ScanOptions {
+            exclusive: Exclusive::Everywhere,
+            ..ScanOptions::default()
+        };
+        scan(path, &options).ok()?.total().exclusive
+    });
     candidate.exclusive = measured.map(|bytes| bytes.min(candidate.allocated));
 }
 

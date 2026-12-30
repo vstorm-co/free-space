@@ -43,7 +43,7 @@ Git does not report ignored files, so Free Space looks for them itself. Files th
 
 ## Packages and caches
 
-These come from a [list of known folders](https://github.com/vstorm-co/free-space/blob/main/crates/rules/rules.toml) with the program that owns each one. A cache in use stays. One that is expensive to download again, such as AI models, is a question.
+These come from a [list of known folders](https://github.com/vstorm-co/free-space/blob/main/crates/rules/rules.toml) with the program that owns each one. A cache in use stays. One that is expensive to download again, such as AI models, is a question. So is one that may hold something of your own, such as an emulator or a Conda environment. Stores with their own way of tidying up, such as Podman, Lima, OrbStack and Flatpak, always stay.
 
 ## Folders with a dot, and other leftovers
 
