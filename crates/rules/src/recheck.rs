@@ -48,7 +48,9 @@ pub fn recheck(
             found.evidence.doubts.push(linked);
             found.verdict = judge(&found.evidence);
         }
-        crate::ask_usage(found, machine, Instant::now() + ASKING_AGAIN);
+        crate::ask_usage(found, machine, &mut |path| {
+            machine.ask_usage(path, Instant::now() + ASKING_AGAIN)
+        });
         crate::measure_exclusive(found, None);
     }
     Ok(found)

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Windows: caches of Chrome, Edge, Brave and of programs built on Chromium, such as Slack. They can go when the program is closed.
+
 ### Fixed
 
 - The blue part of the ring on the start screen shows the free share of the disk. Before, it was always the same size.

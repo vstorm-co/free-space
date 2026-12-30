@@ -28,6 +28,7 @@ mod time;
 mod worktrees;
 
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::Arc,
     thread,
@@ -274,8 +275,13 @@ pub fn analyse_with(
     let deadline = Instant::now() + ASKING;
     // The biggest first, in case the time runs out.
     candidates.sort_by_key(|c| std::cmp::Reverse(c.allocated));
+    // Caches of one program share its profile.
+    let mut answers: HashMap<PathBuf, Usage> = HashMap::new();
     for candidate in &mut candidates {
-        ask_usage(candidate, machine, deadline);
+        ask_usage(candidate, machine, &mut |path| {
+            let ask = || machine.ask_usage(path, deadline);
+            answers.entry(path.into()).or_insert_with(ask).clone()
+        });
     }
     announce(Phase::Measuring);
     for candidate in &mut candidates {
@@ -297,7 +303,7 @@ pub fn analyse_with(
 }
 
 /// Asks the system who uses the folder, when only this answer is missing to call it safe.
-fn ask_usage(candidate: &mut Candidate, machine: &Machine, deadline: Instant) {
+fn ask_usage(candidate: &mut Candidate, machine: &Machine, ask: &mut dyn FnMut(&Path) -> Usage) {
     if !machine.ask_about_files || candidate.evidence.usage != Usage::NotChecked {
         return;
     }
@@ -307,7 +313,8 @@ fn ask_usage(candidate: &mut Candidate, machine: &Machine, deadline: Instant) {
     if !matches!(judge(&evidence), Verdict::Safe { .. }) {
         return;
     }
-    evidence.usage = machine.ask_usage(path, deadline);
+    let profile = browser::profile_of(path, &machine.home);
+    evidence.usage = ask(profile.as_deref().unwrap_or(path));
     candidate.verdict = judge(&evidence);
     candidate.evidence = evidence;
 }
