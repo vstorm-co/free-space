@@ -67,7 +67,7 @@ Claude Code, Codex and Cursor leave git worktrees behind, each with its own `nod
 
 ## Status
 
-Version 0.1 works on macOS and Linux; on Linux it looks at the home folder only and keeps every folder that a running Docker container works on. With containers it cannot check, such as those of Kubernetes, it calls nothing safe. The Windows build scans, but it cannot tell yet whether a program is using a folder, so it never calls a file or folder safe. The window and the command line speak English and Polish.
+Free Space works on macOS, Windows and Linux. On Windows and Linux it looks at the home folder only and cannot move things to the Trash yet. On Linux it keeps every folder that a running Docker container works on. With containers it cannot check, such as those of Kubernetes, it calls nothing safe. On Windows it calls no folder safe while WSL 2 or Docker Desktop runs, because programs there can work in a folder unseen. The window and the command line speak English and Polish.
 
 ## Install
 
