@@ -41,9 +41,9 @@ It is free, open source and works offline.
 
 | | macOS | Linux | Windows |
 |---|---|---|---|
-| Scan and groups | yes | basic, home folder only | basic, home folder only |
-| Proof that nothing uses a folder | yes | yes, [with exceptions](verdicts.md#programs-in-use) | not yet, so files and folders are never called safe |
-| Removal | safe items | safe items | not for files and folders |
+| Scan and groups | yes | home folder only | home folder only |
+| Proof that nothing uses a folder | yes | yes, [with exceptions](verdicts.md#programs-in-use) | yes, but not while WSL 2 or Docker Desktop runs |
+| Removal | safe items | safe items | safe items |
 | Moving to the Trash | yes | not yet | not yet |
 
 The window and the command line speak English and Polish.

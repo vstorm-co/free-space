@@ -6,6 +6,8 @@ use std::{ffi::OsString, io, path::Path};
 mod macos;
 #[cfg(any(not(target_os = "macos"), test))]
 mod portable;
+#[cfg(windows)]
+mod windows;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -34,7 +36,7 @@ pub(crate) struct Entry {
 
 /// How to find out what a file shares with others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub(crate) enum Measure {
     No,
     /// From flags where they settle it. They say nothing about snapshots of the disk.
@@ -45,7 +47,7 @@ pub(crate) enum Measure {
 /// Reusable per-thread memory for directory listings.
 #[derive(Default)]
 pub(crate) struct Buffer {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     words: Vec<u64>,
 }
 
@@ -60,7 +62,11 @@ pub(crate) fn list(
     {
         macos::list(dir, measure, &mut buffer.words, out)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        windows::list(dir, measure, &mut buffer.words, out)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = (measure, buffer);
         portable::list(dir, out)

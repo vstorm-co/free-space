@@ -6,6 +6,8 @@ mod deps;
 mod docker;
 mod environments;
 mod git;
+#[cfg(windows)]
+mod holders;
 mod known;
 mod machine;
 mod names;
@@ -26,10 +28,11 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
     thread,
+    time::{Duration, Instant},
 };
 
 use freespace_scan::{DirId, Exclusive, ScanOptions, Tree, knows_shared_space, scan};
-use freespace_verdict::{Doubt, Evidence, Verdict, judge};
+use freespace_verdict::{Doubt, Evidence, Usage, Verdict, judge};
 use serde::Serialize;
 
 pub use catalog::{Catalog, CatalogError, Topic};
@@ -40,6 +43,10 @@ pub use names::polish;
 pub use recheck::recheck;
 pub use worktrees::{Unsaved, unsaved};
 
+/// How long a scan may ask Windows who uses the folders it found.
+const ASKING: Duration = Duration::from_secs(60);
+/// The same for one folder that is about to be removed.
+pub const ASKING_AGAIN: Duration = Duration::from_secs(300);
 /// Anything smaller is noise, including what is left after inner candidates are taken out.
 const SMALLEST: u64 = 1_000_000;
 /// Days after which a program or project counts as abandoned.
@@ -249,6 +256,12 @@ pub fn analyse_with(
     for found in all_found {
         add_without_overlap(&mut candidates, found);
     }
+    let deadline = Instant::now() + ASKING;
+    // The biggest first, in case the time runs out.
+    candidates.sort_by_key(|c| std::cmp::Reverse(c.allocated));
+    for candidate in &mut candidates {
+        ask_usage(candidate, machine, deadline);
+    }
     announce(Phase::Measuring);
     for candidate in &mut candidates {
         measure_exclusive(candidate, Some(tree));
@@ -266,6 +279,22 @@ pub fn analyse_with(
         dead_worktrees: worktrees::dead(tree),
         docker: docker.status,
     }
+}
+
+/// Asks the system who uses the folder, when only this answer is missing to call it safe.
+fn ask_usage(candidate: &mut Candidate, machine: &Machine, deadline: Instant) {
+    if !machine.ask_about_files || candidate.evidence.usage != Usage::NotChecked {
+        return;
+    }
+    let Some(path) = candidate.path() else { return };
+    let mut evidence = candidate.evidence.clone();
+    evidence.usage = Usage::Idle;
+    if !matches!(judge(&evidence), Verdict::Safe { .. }) {
+        return;
+    }
+    evidence.usage = machine.ask_usage(path, deadline);
+    candidate.verdict = judge(&evidence);
+    candidate.evidence = evidence;
 }
 
 /// Docker keeps everything in one big file, which was already counted as a folder.

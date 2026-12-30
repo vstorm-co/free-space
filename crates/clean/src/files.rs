@@ -1,6 +1,8 @@
 use std::{
     fs, io,
     path::{Component, Path},
+    thread,
+    time::Duration,
 };
 
 pub(crate) fn exists(path: &Path) -> bool {
@@ -22,6 +24,23 @@ pub(crate) fn private_dir(path: &Path) -> io::Result<()> {
         fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
     }
     Ok(())
+}
+
+/// Moves the whole folder. Windows refuses while a program has anything open in it or works
+/// in it, also when it only looks for viruses, so this waits a moment.
+pub(crate) fn move_folder(from: &Path, to: &Path) -> io::Result<()> {
+    for _ in 0..4 {
+        match fs::rename(from, to) {
+            Err(e) if is_held(&e) => thread::sleep(Duration::from_millis(300)),
+            result => return result,
+        }
+    }
+    fs::rename(from, to)
+}
+
+/// `ERROR_ACCESS_DENIED` for something inside, `ERROR_SHARING_VIOLATION` for the folder.
+pub(crate) fn is_held(error: &io::Error) -> bool {
+    cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32))
 }
 
 /// Moves `relative` between two folders on the same disk. Never overwrites.

@@ -24,8 +24,11 @@ On Linux a folder is also in use when something is mounted in it or when it is m
 
 What a container has open is usually hidden. So while a Docker container runs, every folder mounted in it is in use, with everything inside: mount a project and its `node_modules` stays, mount the whole disk, as some monitoring tools do, and nothing on it is safe. Docker says which containers are its own; which folders are mounted is read from Docker and from Linux itself, so links, renamed folders and volumes made of a folder count too. Folders mounted only in stopped containers are not in use.
 
+On Windows programs of other users count too.
+
 Usage stays unknown, and nothing is called safe, when:
 
+- on Windows, WSL 2, Docker Desktop or another virtual machine runs, because a program inside can work in a folder unseen,
 - a container cannot be checked: Docker does not answer you without `sudo`, `--no-docker` is set, or the container belongs to something else, such as Podman started as root, containerd or Kubernetes,
 - one of your programs does not let anyone read what it has open; the login session, keepers of keys and the window manager are known exceptions,
 - the system hides processes (`hidepid`),

@@ -40,7 +40,6 @@ fn does_not_follow_symlinks() {
     assert!(tree.total().allocated < 100_000);
 }
 
-#[cfg(unix)]
 #[test]
 fn counts_a_hard_linked_file_once_and_never_promises_its_space() {
     let dir = tempfile::tempdir().unwrap();
@@ -193,4 +192,52 @@ fn shared_space_is_measured_only_where_asked() {
     assert!(measured("cache") && measured("cache/deep"));
     assert!(measured("project/node_modules/a") && measured("worktree/src"));
     assert!(!measured("project") && !measured("project/src") && !measured(""));
+}
+
+#[test]
+fn the_disk_has_a_size() {
+    let dir = tempfile::tempdir().unwrap();
+    let space = freespace_scan::space(dir.path()).unwrap();
+    assert!(space.total > 0 && space.free <= space.total);
+    assert!(freespace_scan::space(&dir.path().join("missing")).is_err());
+}
+
+#[cfg(windows)]
+#[test]
+fn mount_points_are_not_entered_and_compressed_files_count_as_they_are() {
+    let run = |program: &str, args: &[&std::ffi::OsStr]| {
+        let done = std::process::Command::new(program)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{done:?}");
+    };
+    let outside = tempfile::tempdir().unwrap();
+    write(&outside.path().join("huge"), 5_000_000);
+    let dir = tempfile::tempdir().unwrap();
+    let link = dir.path().join("link");
+    run(
+        "cmd",
+        &[
+            "/c".as_ref(),
+            "mklink".as_ref(),
+            "/J".as_ref(),
+            link.as_ref(),
+            outside.path().as_ref(),
+        ],
+    );
+    let packed = dir.path().join("packed");
+    write(&packed, 4_000_000);
+    run("compact", &["/c".as_ref(), packed.as_ref()]);
+    for i in 0..3000 {
+        fs::write(dir.path().join(format!("plik-ż-{i}")), "x").unwrap();
+    }
+    let tree = scan(dir.path(), &ScanOptions::default()).unwrap();
+    assert!(tree.find(&tree.root().join("link")).is_none());
+    assert!(
+        tree.total().allocated < 2_000_000,
+        "{}",
+        tree.total().allocated
+    );
+    assert_eq!(tree.total().files, 3002);
 }

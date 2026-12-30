@@ -31,4 +31,10 @@ Scanning works through a portable adapter.
 
 On Linux the list of open files comes from `/proc`, in `crates/rules/src/proc.rs`. It counts only when every process that could matter was read; the exceptions are listed there with their reasons. Paths of processes in containers and sandboxes are translated through their mounts. How much space is certain to come back is told only on ext4 and tmpfs, because others may share blocks between files without showing it.
 
-On Windows the list is missing. Until it exists, usage is unknown there and no file or folder is called safe.
+On Windows an ordinary program cannot read such a list, so `crates/rules/src/holders.rs` asks about one folder at a time:
+
+1. It asks Windows to rename the folder to the name it already has. This changes nothing, and Windows refuses when a program has anything open below or works there, also a program with more rights. Before that the app opens something inside itself and checks that Windows does refuse.
+2. Running programs and loaded libraries do not stop a rename. Windows tells who uses one file, in about 2 to 4 ms, so only files that can be run or loaded are asked about.
+3. While a virtual machine such as WSL 2 runs, usage is unknown: a program that works in a folder from there does not show.
+
+A file that was mapped into memory and then closed is not noticed. The program keeps its content also after the file is deleted. Only NTFS is supported.

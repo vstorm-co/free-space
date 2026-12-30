@@ -486,6 +486,7 @@ mod tests {
             programs: HashSet::new(),
             apps: vec![],
             open: None,
+            ask_about_files: false,
             check_docker: true,
             disk_used: None,
             full_access: false,

@@ -2,7 +2,7 @@ use std::{
     collections::HashSet,
     env, fs, io,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
 use freespace_scan::space;
@@ -48,6 +48,9 @@ pub struct Machine {
     pub apps: Vec<App>,
     /// Files and working directories of running programs, `None` when unknown.
     pub open: Option<Vec<OpenPath>>,
+    /// Windows tells who uses a file only when asked about that file, which is too slow for
+    /// everything. [`Machine::ask_usage`] does it.
+    pub ask_about_files: bool,
     /// Whether Docker may be asked: for what it stores, and for the folders its containers
     /// work on. Without the second answer their usage stays unknown.
     pub check_docker: bool,
@@ -80,6 +83,7 @@ impl Machine {
                 })
                 .collect(),
             open: open_paths(check_docker),
+            ask_about_files: cfg!(windows),
             check_docker,
             disk_used: is_main_home(&home)
                 .then(|| space(&home).map(|s| s.total - s.free))
@@ -107,6 +111,17 @@ impl Machine {
                 }
             }
         }
+    }
+
+    /// Like [`Machine::usage`], and asks the system about every file when there is no list.
+    /// What takes longer than until `deadline` stays unknown.
+    pub fn ask_usage(&self, path: &Path, deadline: Instant) -> Usage {
+        #[cfg(windows)]
+        if self.ask_about_files {
+            return crate::holders::usage(path, deadline);
+        }
+        let _ = deadline;
+        self.usage(path)
     }
 
     /// Whether a container can reach `path` through a folder mounted in it.
@@ -186,7 +201,10 @@ fn installed_apps(home: &Path) -> Vec<PathBuf> {
         home.join("Applications"),
         home.join(".local/share/applications"),
         home.join(".local/share/flatpak/exports/share/applications"),
-    ] {
+    ]
+    .into_iter()
+    .chain(windows_programs(home))
+    {
         for path in names_in(&dir) {
             if path.extension().is_none() {
                 apps.extend(names_in(&path));
@@ -195,6 +213,30 @@ fn installed_apps(home: &Path) -> Vec<PathBuf> {
         }
     }
     apps
+}
+
+/// Folders with programs, the Start menu and links made by package managers.
+fn windows_programs(home: &Path) -> Vec<PathBuf> {
+    if !cfg!(windows) {
+        return vec![];
+    }
+    let shared = [
+        ("ProgramFiles", ""),
+        ("ProgramFiles(x86)", ""),
+        ("ProgramData", "Microsoft/Windows/Start Menu/Programs"),
+        ("ProgramData", "chocolatey/bin"),
+    ]
+    .into_iter()
+    .filter_map(|(name, inside)| Some(PathBuf::from(env::var_os(name)?).join(inside)));
+    let own = [
+        "AppData/Local/Programs",
+        "AppData/Local/Microsoft/WindowsApps",
+        "AppData/Roaming/Microsoft/Windows/Start Menu/Programs",
+        "scoop/apps",
+        "scoop/shims",
+    ]
+    .map(|path| home.join(path));
+    shared.chain(own).collect()
 }
 
 fn installed_programs(home: &Path, apps: &[PathBuf]) -> HashSet<String> {
@@ -324,7 +366,7 @@ fn open_paths(_check_docker: bool) -> Option<Vec<OpenPath>> {
     (!paths.is_empty()).then_some(paths)
 }
 
-/// Not implemented yet. Unknown usage keeps every candidate out of "safe".
+/// There is no such list, see [`Machine::ask_about_files`].
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn open_paths(_check_docker: bool) -> Option<Vec<OpenPath>> {
     None

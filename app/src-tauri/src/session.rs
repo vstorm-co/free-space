@@ -458,6 +458,21 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+#[cfg(test)]
+mod every_system {
+    use super::*;
+
+    #[test]
+    fn a_scan_ends_with_an_answer() {
+        let home = tempfile::tempdir().unwrap();
+        let mut session = Session::new(dunce::canonicalize(home.path()).unwrap());
+        session.check_docker = false;
+        let result = session.scan(&|_| {}).unwrap();
+        assert!(result.disk.total > 0);
+        assert!(session.disk().is_ok());
+    }
+}
+
 #[cfg(all(test, target_os = "macos"))]
 #[allow(clippy::unwrap_used)] // Helpers outside `#[test]` functions may fail the test too.
 mod tests {

@@ -14,7 +14,7 @@ pub struct Space {
 /// Size and free space of the volume that holds `path`.
 ///
 /// # Errors
-/// Fails when `path` does not exist, and always on Windows for now.
+/// Fails when `path` does not exist.
 #[cfg(unix)]
 pub fn space(path: &Path) -> io::Result<Space> {
     use std::{ffi::CString, mem::MaybeUninit, os::unix::ffi::OsStrExt};
@@ -37,9 +37,31 @@ pub fn space(path: &Path) -> io::Result<Space> {
     })
 }
 
-#[cfg(not(unix))]
-pub fn space(_path: &Path) -> io::Result<Space> {
-    Err(io::ErrorKind::Unsupported.into())
+#[cfg(windows)]
+pub fn space(path: &Path) -> io::Result<Space> {
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+
+    let path = wide(path);
+    let (mut free, mut total) = (0, 0);
+    // SAFETY: `path` ends with NUL, both numbers are writable, and the last one may be left out.
+    let done = unsafe {
+        GetDiskFreeSpaceExW(
+            path.as_ptr(),
+            &raw mut free,
+            &raw mut total,
+            std::ptr::null_mut(),
+        )
+    };
+    if done == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(Space { total, free })
+}
+
+#[cfg(windows)]
+fn wide(path: &Path) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    path.as_os_str().encode_wide().chain([0]).collect()
 }
 
 /// Whether a scan of `path` can tell which space is shared with other files.
@@ -68,9 +90,31 @@ pub fn knows_shared_space(path: &Path) -> bool {
     kind == libc::EXT4_SUPER_MAGIC || kind == libc::TMPFS_MAGIC
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub fn knows_shared_space(_path: &Path) -> bool {
-    false
+/// NTFS shares nothing but hard links. ReFS lets files share blocks.
+#[cfg(windows)]
+pub fn knows_shared_space(path: &Path) -> bool {
+    use windows_sys::Win32::Storage::FileSystem::{GetVolumeInformationW, GetVolumePathNameW};
+
+    let path = wide(path);
+    // The root of a disk mounted in a folder may be longer than a letter.
+    let mut root = [0_u16; 1024];
+    let mut system = [0_u16; 16];
+    // SAFETY: `path` ends with NUL, and both buffers are writable for the sizes passed. The
+    // first call ends `root` with NUL before the second one reads it.
+    let done = unsafe {
+        GetVolumePathNameW(path.as_ptr(), root.as_mut_ptr(), root.len() as u32) != 0
+            && GetVolumeInformationW(
+                root.as_ptr(),
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                system.as_mut_ptr(),
+                system.len() as u32,
+            ) != 0
+    };
+    done && String::from_utf16_lossy(&system).trim_end_matches('\0') == "NTFS"
 }
 
 /// Whether a snapshot may hold on to files deleted from the volume with `path`. True also

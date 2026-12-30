@@ -4,10 +4,10 @@
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    time::UNIX_EPOCH,
+    time::{Instant, UNIX_EPOCH},
 };
 
-use freespace_rules::{Candidate, Catalog, Kind, Machine, Topic, recheck};
+use freespace_rules::{ASKING_AGAIN, Candidate, Catalog, Kind, Machine, Topic, recheck};
 use freespace_scan::{ScanOptions, scan};
 use freespace_verdict::{Doubt, Hold, Usage, Verdict};
 
@@ -58,7 +58,7 @@ impl Cleaner {
         if !self.may_discard(candidate.kind, path) {
             return Err(Refusal::UnexpectedPlace);
         }
-        match machine.usage(path) {
+        match machine.ask_usage(path, Instant::now() + ASKING_AGAIN) {
             Usage::Idle => {}
             Usage::InUse { by } => {
                 let holds = vec![Hold::InUse { by }];
