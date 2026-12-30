@@ -71,7 +71,7 @@ impl Home {
 
 const MAP: &str = "Add-Type -Assembly System.Core -ErrorAction SilentlyContinue; \
     $s = [IO.File]::Open($p, 'Open', 'ReadWrite', 'ReadWrite'); \
-    $m = [IO.MemoryMappedFiles.MemoryMappedFile]::CreateFromFile($s, $null, 0, 'ReadWrite', $null, 'None', $false); \
+    $m = [IO.MemoryMappedFiles.MemoryMappedFile]::CreateFromFile($s, [NullString]::Value, 0, 'ReadWrite', $null, 'None', $false); \
     $v = $m.CreateViewAccessor(); $m.Dispose(); $s.Dispose()";
 
 /// A program that waits until it is dropped.
