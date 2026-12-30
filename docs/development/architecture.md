@@ -27,4 +27,8 @@ The scan was written in Rust, Go and C++ and measured on 980,000 files. The lang
 
 ## Other systems
 
-Scanning works through a portable adapter. What is missing on Windows and Linux is the list of open files. Until it exists, usage is unknown there and no file or folder is called safe.
+Scanning works through a portable adapter.
+
+On Linux the list of open files comes from `/proc`, in `crates/rules/src/proc.rs`. It counts only when every process that could matter was read; the exceptions are listed there with their reasons. Paths of processes in containers and sandboxes are translated through their mounts. How much space is certain to come back is told only on ext4 and tmpfs, because others may share blocks between files without showing it.
+
+On Windows the list is missing. Until it exists, usage is unknown there and no file or folder is called safe.

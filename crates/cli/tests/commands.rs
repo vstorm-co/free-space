@@ -22,7 +22,7 @@ fn json_describes_a_home_and_leaves_it_untouched() {
     );
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(json["schema"], 1);
-    assert_eq!(json["candidates"][0]["name"], "Pakiety npm");
+    assert_eq!(json["candidates"][0]["name"], "npm packages");
     assert_eq!(json["docker"], "skipped");
     assert_eq!(fs::metadata(cache.join("blob")).unwrap().len(), 12_000_000);
 }
@@ -36,7 +36,7 @@ fn a_missing_home_is_an_error() {
     assert!(!out.status.success());
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn run(home: &std::path::Path, args: &[&str]) -> (bool, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_freespace"))
         .args(args)
@@ -48,7 +48,7 @@ fn run(home: &std::path::Path, args: &[&str]) -> (bool, String) {
     (out.status.success(), String::from_utf8(text).unwrap())
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn clean_removes_only_what_was_named_and_history_shows_it() {
     let home = tempfile::tempdir().unwrap();
@@ -73,7 +73,7 @@ fn clean_removes_only_what_was_named_and_history_shows_it() {
             ghost.to_str().unwrap(),
         ],
     );
-    assert!(!ok && text.contains("nie jest na liście"), "{text}");
+    assert!(!ok && text.contains("is not on the list"), "{text}");
     assert!(fs::exists(npm).unwrap() && ghost.exists());
 
     let (ok, text) = run(home.path(), &["clean", "--no-docker", "--yes", npm]);
@@ -83,7 +83,7 @@ fn clean_removes_only_what_was_named_and_history_shows_it() {
 
     let (ok, text) = run(home.path(), &["history"]);
     assert!(
-        ok && text.contains("Pakiety npm") && !text.contains("Bun"),
+        ok && text.contains("npm packages") && !text.contains("Bun"),
         "{text}"
     );
 }

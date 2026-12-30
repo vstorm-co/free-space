@@ -2,11 +2,14 @@
 @import "@fontsource-variable/onest";
 
 @custom-variant dark (&:where(.dark, .dark *));
+/* The smallest window has no room for big pictures. */
+@custom-variant tall (@media (min-height: 720px));
 
 /* `static` keeps colours that only the ring uses, through inline styles. */
 @theme static {
   --font-sans: "Onest Variable", system-ui, sans-serif;
   --color-sheet: #ffffff;
+  --color-card: #ffffff;
   --color-ink: #171a20;
   --color-grey: #5a606c;
   --color-soft: #f2f4f9;
@@ -21,6 +24,21 @@
   --ease-spring: cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-enter: enter 0.5s var(--ease-spring);
 
+  --animate-draw: draw 0.45s 0.2s var(--ease-spring) backwards;
+  --animate-return: return 0.35s var(--ease-spring);
+
+  @keyframes draw {
+    from {
+      stroke-dashoffset: 1;
+    }
+  }
+  /* `--from` is the side: -1 is left, 1 is right. */
+  @keyframes return {
+    from {
+      opacity: 0;
+      transform: translate(calc(var(--from) * 420px)) rotate(calc(var(--from) * 15deg));
+    }
+  }
   @keyframes enter {
     from {
       opacity: 0;
@@ -31,6 +49,7 @@
 
 .dark {
   --color-sheet: #16191f;
+  --color-card: #1c2028;
   --color-ink: #f0f2f6;
   --color-grey: #a3aab8;
   --color-soft: #21252e;

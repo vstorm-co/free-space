@@ -1,4 +1,5 @@
-//! Removes safe candidates. The order of steps is the safety contract:
+//! Removes safe candidates for good, and moves others to the Trash when the user says so
+//! (see `discard`). For removal the order of steps is the safety contract:
 //!
 //! 1. look at the candidate again; only a fresh "safe" goes on,
 //! 2. set the folder aside with one rename, so no program sees it half deleted,
@@ -8,6 +9,7 @@
 //!
 //! Until step 5 every problem puts everything back.
 
+mod discard;
 mod files;
 mod journal;
 
@@ -24,6 +26,7 @@ use freespace_rules::{
 };
 use freespace_verdict::{Usage, Verdict};
 
+pub use discard::{Bin, can_discard};
 use journal::Journal;
 pub use journal::{Entry, Record, Stage};
 
@@ -101,7 +104,7 @@ impl Cleaner {
     /// # Errors
     /// `ResourceBusy` when another removal is running.
     pub fn open(home: &Path) -> io::Result<(Self, Vec<Recovered>)> {
-        let home = fs::canonicalize(home)?;
+        let home = dunce::canonicalize(home)?;
         let dir = data_dir(&home);
         files::private_dir(&dir)?;
         let lock = File::create(dir.join("lock"))?;
@@ -254,9 +257,19 @@ impl Cleaner {
                     .journal
                     .stage(&entry.id, Stage::Interrupted)
                     .map(|()| Stage::Interrupted),
+                // One rename decided it, so the thing is in one place or the other.
+                Stage::Started if entry.to_trash => {
+                    let still_there = entry.path.as_deref().is_some_and(files::exists);
+                    let stage = if still_there {
+                        Stage::PutBack
+                    } else {
+                        Stage::Trashed
+                    };
+                    self.journal.stage(&entry.id, stage).map(|()| stage)
+                }
                 Stage::Started => self.put_back(&entry).map(|()| Stage::PutBack),
                 Stage::Deleting => self.finish(&entry).map(|()| Stage::Done),
-                Stage::PutBack | Stage::Done | Stage::Interrupted => continue,
+                Stage::PutBack | Stage::Done | Stage::Trashed | Stage::Interrupted => continue,
             };
             recovered.push(Recovered { entry, result });
         }
@@ -277,6 +290,7 @@ impl Cleaner {
             restore: candidate.evidence.restore.clone(),
             worktree: None,
             saved: vec![],
+            to_trash: false,
         })
     }
 
@@ -287,7 +301,7 @@ impl Cleaner {
             && !path.starts_with(&self.dir)
             && fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
             // Equal only when no part of the path is a symbolic link.
-            && fs::canonicalize(path).is_ok_and(|real| real == path)
+            && dunce::canonicalize(path).is_ok_and(|real| real == path)
     }
 
     fn aside(&self, entry: &Entry) -> PathBuf {

@@ -15,6 +15,8 @@ freespace-scan = { path = "crates/scan" }
 freespace-verdict = { path = "crates/verdict" }
 freespace-rules = { path = "crates/rules" }
 freespace-clean = { path = "crates/clean" }
+# Real paths without the `\\?\` prefix of Windows, which git does not accept.
+dunce = "1"
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -30,3 +32,13 @@ undocumented_unsafe_blocks = "deny"
 
 [profile.release]
 lto = "thin"
+
+# RUSTSEC-2024-0429 for the GTK 0.18 bindings of Tauri 2, which cannot move to glib 0.20:
+# https://github.com/gtk-rs/gtk-rs-core/pull/2009. The crates link the same native libraries,
+# so all of them come from one source. Remove this when Tauri no longer uses glib 0.18.
+[patch.crates-io]
+glib = { git = "https://github.com/gtk-rs/gtk-rs-core", rev = "ea720152f28e293ef4362ee844ee5cc499f32d2a" }
+glib-sys = { git = "https://github.com/gtk-rs/gtk-rs-core", rev = "ea720152f28e293ef4362ee844ee5cc499f32d2a" }
+glib-macros = { git = "https://github.com/gtk-rs/gtk-rs-core", rev = "ea720152f28e293ef4362ee844ee5cc499f32d2a" }
+gobject-sys = { git = "https://github.com/gtk-rs/gtk-rs-core", rev = "ea720152f28e293ef4362ee844ee5cc499f32d2a" }
+gio-sys = { git = "https://github.com/gtk-rs/gtk-rs-core", rev = "ea720152f28e293ef4362ee844ee5cc499f32d2a" }

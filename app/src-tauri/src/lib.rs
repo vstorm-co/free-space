@@ -1,14 +1,19 @@
 //! The window. It shows what the core found and passes on what the user chose.
 //! The page never sends paths, only numbers of items from the last scan.
 
+mod icons;
 mod session;
+mod trash;
 
-use std::{path::PathBuf, sync::Arc};
+use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
 use freespace_scan::Space;
 use session::{Choice, CleanEvent, Failure, ScanEvent, ScanResult, Session, Summary};
-use tauri::{AppHandle, Manager, State, ipc::Channel};
+use tauri::{AppHandle, Manager, RunEvent, State, ipc::Channel};
 use tauri_plugin_opener::OpenerExt;
+
+/// How long quitting waits for the item being removed.
+const LAST_ITEM: Duration = Duration::from_secs(30);
 
 type Shared<'a> = State<'a, Arc<Session>>;
 
@@ -31,8 +36,45 @@ async fn clean(
     events: Channel<CleanEvent>,
 ) -> Result<Summary, Failure> {
     let session = Arc::clone(&session);
-    // A removal goes on without a window, and history records it.
+    // A closed window cannot receive events. `run` lets the item in progress finish.
     in_background(move || session.clean(&choice, &|e| drop(events.send(e)))).await
+}
+
+/// Moves items the user decided on to the Trash of the system.
+#[tauri::command]
+async fn discard(
+    session: Shared<'_>,
+    choice: Choice,
+    events: Channel<CleanEvent>,
+) -> Result<Summary, Failure> {
+    let session = Arc::clone(&session);
+    in_background(move || session.trash(&choice, &mut trash::put, &|e| drop(events.send(e)))).await
+}
+
+#[tauri::command]
+fn open_trash(app: AppHandle) -> Result<(), Failure> {
+    let trash = app
+        .path()
+        .home_dir()
+        .map_err(Failure::other)?
+        .join(".Trash");
+    app.opener()
+        .open_path(trash.to_string_lossy(), None::<&str>)
+        .map_err(Failure::other)
+}
+
+/// Item id to a picture of the program behind it.
+#[tauri::command]
+async fn icons(session: Shared<'_>, choice: Choice) -> Result<HashMap<usize, String>, Failure> {
+    let session = Arc::clone(&session);
+    in_background(move || {
+        let apps = session.apps_of(&choice)?;
+        Ok(apps
+            .into_iter()
+            .filter_map(|(id, app)| Some((id, icons::of(&app)?)))
+            .collect())
+    })
+    .await
 }
 
 /// Finishes the item in progress and leaves the rest alone.
@@ -92,10 +134,21 @@ pub fn run() -> tauri::Result<()> {
             disk,
             scan,
             clean,
+            discard,
+            open_trash,
             stop,
             reveal,
             reveal_kept,
-            open_access
+            open_access,
+            icons
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())?
+        .run(|app, event| {
+            // The only event that comes both after closing the window and after Cmd+Q.
+            if let RunEvent::Exit = event {
+                // Whatever is still unfinished is settled by the next start.
+                app.state::<Arc<Session>>().wind_down(LAST_ITEM);
+            }
+        });
+    Ok(())
 }

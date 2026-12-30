@@ -8,6 +8,9 @@ use std::{
 use freespace_scan::space;
 use freespace_verdict::Usage;
 
+#[cfg(target_os = "linux")]
+use crate::proc::open_paths;
+
 /// A file or working directory held by a running program.
 #[derive(Debug, Clone)]
 pub struct OpenPath {
@@ -49,7 +52,7 @@ impl Machine {
     /// # Errors
     /// Fails when `home` does not exist.
     pub fn current(home: &Path) -> io::Result<Self> {
-        let home = fs::canonicalize(home)?;
+        let home = dunce::canonicalize(home)?;
         let apps = installed_apps(&home);
         Ok(Self {
             now: now(),
@@ -264,7 +267,7 @@ fn open_paths() -> Option<Vec<OpenPath>> {
 }
 
 /// Not implemented yet. Unknown usage keeps every candidate out of "safe".
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn open_paths() -> Option<Vec<OpenPath>> {
     None
 }

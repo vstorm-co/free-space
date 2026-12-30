@@ -37,6 +37,7 @@ theme:
 extra_css: [assets/extra.css]
 
 markdown_extensions:
+  - pymdownx.keys
   - admonition
   - attr_list
   - md_in_html

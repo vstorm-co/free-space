@@ -5,6 +5,7 @@ import {
   cleanEventSchema,
   type Failure,
   failureSchema,
+  iconsSchema,
   type ScanEvent,
   type ScanResult,
   type Space,
@@ -20,9 +21,14 @@ export type Api = {
   disk(): Promise<Space>;
   scan(onEvent: (event: ScanEvent) => void): Promise<ScanResult>;
   clean(scan: number, ids: number[], onEvent: (event: CleanEvent) => void): Promise<Summary>;
+  /** Moves items the user decided on to the Trash. */
+  trash(scan: number, ids: number[], onEvent: (event: CleanEvent) => void): Promise<Summary>;
   stop(): Promise<void>;
   reveal(scan: number, id: number): Promise<void>;
   revealKept(): Promise<void>;
+  openTrash(): Promise<void>;
+  /** Icons of the programs behind these items; the ones without an icon are left out. */
+  icons(scan: number, ids: number[]): Promise<Record<string, string>>;
   /** Opens the system page where the user can let the program see everything. */
   openAccess(): Promise<void>;
 };
@@ -57,17 +63,22 @@ function channel<T>(schema: z.ZodType<T>, onEvent: (event: T) => void): Channel<
   return events;
 }
 
+async function change(
+  command: "clean" | "discard",
+  scan: number,
+  ids: number[],
+  onEvent: (event: CleanEvent) => void,
+): Promise<Summary> {
+  const events = channel(cleanEventSchema, onEvent);
+  return summarySchema.parse(await call(command, { choice: { scan, ids }, events }));
+}
+
 export const tauriApi: Api = {
   disk: async () => spaceSchema.parse(await call("disk")),
   scan: async (onEvent) =>
     scanResultSchema.parse(await call("scan", { events: channel(scanEventSchema, onEvent) })),
-  clean: async (scan, ids, onEvent) =>
-    summarySchema.parse(
-      await call("clean", {
-        choice: { scan, ids },
-        events: channel(cleanEventSchema, onEvent),
-      }),
-    ),
+  clean: (scan, ids, onEvent) => change("clean", scan, ids, onEvent),
+  trash: (scan, ids, onEvent) => change("discard", scan, ids, onEvent),
   stop: async () => {
     await call("stop");
   },
@@ -76,6 +87,10 @@ export const tauriApi: Api = {
   },
   revealKept: async () => {
     await call("reveal_kept");
+  },
+  icons: async (scan, ids) => iconsSchema.parse(await call("icons", { choice: { scan, ids } })),
+  openTrash: async () => {
+    await call("open_trash");
   },
   openAccess: async () => {
     await call("open_access");

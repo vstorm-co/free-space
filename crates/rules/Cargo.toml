@@ -11,6 +11,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+dunce.workspace = true
 freespace-scan.workspace = true
 freespace-verdict.workspace = true
 serde.workspace = true

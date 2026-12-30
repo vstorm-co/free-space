@@ -1,6 +1,8 @@
 # What removal does
 
-Only items judged safe can be removed. They are deleted for good, not moved to the trash, because the trash does not free any space.
+Only items judged safe are deleted. They go for good, not to the Trash, because the Trash does not free any space.
+
+What you pick with [the cards](results.md#one-by-one) is different: nobody can prove it safe, so it is only moved to the Trash. Something in use, or written to since the scan, stays where it is. The space comes back when you empty the Trash; until then, **Put Back** in Finder returns an item to its place.
 
 ![The confirmation: how much will certainly come back and which files will be saved first](assets/confirm.png){ .window }
 
@@ -15,10 +17,10 @@ For each item, in this order:
 
 Until the last step, any problem puts the folder back where it was. You can stop at any time; the current item is finished or put back.
 
-If the computer turns off in the middle, the journal says how far it got, and the next removal first undoes or finishes the interrupted one.
+If you quit during a removal, the item in progress is finished and the rest stays. If the computer turns off in the middle, the journal says how far it got, and the next removal first undoes or finishes the interrupted one.
 
 ## Saved files and history
 
-Both are in `~/Library/Application Support/Free Space`. After a removal, **Pokaż zachowane pliki** opens the saved files. `freespace history` lists what was removed and the command that brings it back.
+Both are in `~/Library/Application Support/Free Space`, on Linux in `~/.local/share/free-space`. After a removal, **Show saved files** opens the saved files. `freespace history` lists what was removed and the command that brings it back.
 
 Docker is asked to remove its own build cache; Free Space does not touch Docker's files.

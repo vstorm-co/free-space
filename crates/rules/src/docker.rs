@@ -205,7 +205,7 @@ fn build_cache(out: &str) -> Option<Option<Candidate>> {
         candidate(
             Resource::BuildCache,
             Topic::Containers,
-            "Cache budowania Dockera".into(),
+            "Docker build cache".into(),
             bytes,
             evidence,
         )
@@ -252,7 +252,7 @@ fn sort_out(details: &Details, created: &[Created], machine: &Machine) -> Option
             evidence.doubts.push(Doubt::CreatedAgo { days });
         }
         let name = if unnamed {
-            format!("wolumen {}", volume.name.get(..12).unwrap_or(&volume.name))
+            format!("volume {}", volume.name.get(..12).unwrap_or(&volume.name))
         } else {
             volume.name.clone()
         };
@@ -268,7 +268,8 @@ fn sort_out(details: &Details, created: &[Created], machine: &Machine) -> Option
         let mut evidence = used_by(users);
         evidence.restore = Restore::Command(format!("docker pull {name}"));
         evidence.doubts.push(Doubt::Costly {
-            reason: "obraz z sieci można pobrać ponownie, własnego bez Dockerfile nie".into(),
+            reason: "a public image can be pulled again, your own cannot without its Dockerfile"
+                .into(),
         });
         if let Some(days) = age(&image.created_at) {
             evidence.doubts.push(Doubt::CreatedAgo { days });
@@ -489,7 +490,7 @@ mod tests {
         };
         assert!(doubts.contains(&Doubt::UsageNotChecked));
         assert!(matches!(
-            verdict("wolumen 0123456789ab"),
+            verdict("volume 0123456789ab"),
             Verdict::Decide { .. }
         ));
     }

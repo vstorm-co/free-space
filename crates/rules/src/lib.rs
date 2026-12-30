@@ -7,8 +7,11 @@ mod docker;
 mod git;
 mod known;
 mod machine;
+mod names;
 mod orphans;
 mod personal;
+#[cfg(target_os = "linux")]
+mod proc;
 mod process;
 mod programs;
 mod projects;
@@ -19,7 +22,7 @@ mod worktrees;
 
 use std::path::{Path, PathBuf};
 
-use freespace_scan::{DirId, ScanOptions, Tree, scan};
+use freespace_scan::{DirId, ScanOptions, Tree, knows_shared_space, scan};
 use freespace_verdict::{Doubt, Evidence, Verdict, judge};
 use serde::Serialize;
 
@@ -27,6 +30,7 @@ pub use catalog::{Catalog, CatalogError, Topic};
 pub use docker::{DockerStatus, Resource, prune_build_cache};
 pub use git::{WorktreeOrigin, forget_worktree, worktree_origin};
 pub use machine::{App, Machine, OpenPath};
+pub use names::polish;
 pub use recheck::recheck;
 pub use worktrees::{Unsaved, unsaved};
 
@@ -255,7 +259,7 @@ fn take_out(candidates: &mut [Candidate], store: &Path, inside: &[Candidate]) {
 
 fn measure_exclusive(candidate: &mut Candidate) {
     let Some(path) = candidate.path() else { return };
-    if !matches!(candidate.verdict, Verdict::Safe { .. }) {
+    if !matches!(candidate.verdict, Verdict::Safe { .. }) || !knows_shared_space(path) {
         return;
     }
     // The folder may disappear after the first scan. The size then stays unmeasured.

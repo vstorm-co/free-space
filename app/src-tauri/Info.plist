@@ -3,10 +3,10 @@
 <plist version="1.0">
 <dict>
   <key>NSDesktopFolderUsageDescription</key>
-  <string>Free Space sprawdza, co zajmuje miejsce na biurku.</string>
+  <string>Free Space checks what takes up space on the Desktop.</string>
   <key>NSDocumentsFolderUsageDescription</key>
-  <string>Free Space sprawdza, co zajmuje miejsce w Dokumentach.</string>
+  <string>Free Space checks what takes up space in Documents.</string>
   <key>NSDownloadsFolderUsageDescription</key>
-  <string>Free Space sprawdza, co zajmuje miejsce w Pobranych.</string>
+  <string>Free Space checks what takes up space in Downloads.</string>
 </dict>
 </plist>

@@ -19,6 +19,8 @@ export type RingModel = {
   segments: Segment[];
   /** Group to bring forward while the rest fades. */
   focus: string | null;
+  /** One slice to bring forward instead of a group. What is selected does not fade then. */
+  slice: number | null;
   /** Selected slices stand out only while they can still be changed. */
   raised: boolean;
   /** Joins removed slices into one free slice. */
@@ -143,9 +145,10 @@ function advance(motion: Motion, model: RingModel, seconds: number, calm: boolea
     moving ||= motion.reveal < 1;
   }
   for (const { id, group, selected, gone } of model.segments) {
-    const focused = model.focus === group;
+    const focused = model.slice === null ? model.focus === group : model.slice === id;
+    const others = model.slice === null ? model.focus !== null : !selected;
     const pop = (model.raised && selected ? 1 : 0) + (focused ? 0.3 : 0);
-    const fade = model.focus !== null && !focused ? 0.35 : 1;
+    const fade = others && !focused ? 0.35 : 1;
     motion.pop.set(id, to(motion.pop.get(id) ?? 0, pop, 11));
     motion.fade.set(id, to(motion.fade.get(id) ?? 1, fade, 11));
     motion.gone.set(id, to(motion.gone.get(id) ?? 0, gone, gone === 1 ? 5 : 1.6));

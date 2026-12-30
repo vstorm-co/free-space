@@ -54,6 +54,10 @@ const restore = z.discriminatedUnion("how", [
 const item = z
   .object({
     id: z.number(),
+    /** A single file, not a folder. */
+    file: z.boolean(),
+    /** The user may move it to the Trash. */
+    trash: z.boolean(),
     kind: z.enum([
       "worktree",
       "known",
@@ -112,10 +116,15 @@ export const scanResultSchema = z.object({
   recovered: z.array(
     z.object({
       name: z.string(),
-      stage: z.enum(["started", "put_back", "deleting", "done", "interrupted"]).nullable(),
+      stage: z
+        .enum(["started", "put_back", "deleting", "done", "trashed", "interrupted"])
+        .nullable(),
     }),
   ),
 });
+
+/** Item id to an image as a data URL. */
+export const iconsSchema = z.record(z.string(), z.string().startsWith("data:image/"));
 
 export const scanEventSchema = z.discriminatedUnion("event", [
   z.object({ event: z.literal("walking"), files: z.number(), bytes: z.number() }),
