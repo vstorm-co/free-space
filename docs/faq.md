@@ -36,7 +36,7 @@ No. There is no telemetry, no account and no update check. It works offline.
 
 ## Which systems does it work on?
 
-macOS 12 or newer, Windows and Linux. On Windows and Linux it looks at the home folder only and cannot move things to the Trash yet. [What works where](index.md#what-works-where) lists the differences.
+macOS 12 or newer, Windows and Linux. On Windows and Linux it looks at the home folder only. [What works where](index.md#what-works-where) lists the differences.
 
 ## How much does it cost?
 

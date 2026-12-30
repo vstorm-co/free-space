@@ -59,6 +59,23 @@ jobs:
           cargo test -p freespace-rules --test linux --locked -- --ignored
           cargo test -p freespace-cli --test commands --locked -- --ignored
 
+      - name: The real Trash
+        if: runner.os != 'macOS'
+        run: cargo test -p freespace-app --lib --locked -- --ignored files_and_folders_go_to_the_trash
+      # Windows deletes for good what its Recycle Bin cannot take, unless we stop it.
+      - name: A Recycle Bin that is too small, and one that is off
+        if: runner.os == 'Windows'
+        run: |
+          $volume = (mountvol C:\ /L).Trim() -replace '^.*Volume(\{[^}]+\}).*$', '$1'
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\$volume"
+          New-Item -Path $key -Force | Out-Null
+          foreach ($setting in @(@(1, 0), @(1000, 1))) {
+            Set-ItemProperty $key MaxCapacity $setting[0] -Type DWord
+            Set-ItemProperty $key NukeOnDelete $setting[1] -Type DWord
+            cargo test -p freespace-app --lib --locked -- --ignored --no-capture what_the_recycle_bin windows_alone
+            if ($LASTEXITCODE) { exit 1 }
+          }
+
   # One stable name for the required check, whatever the matrix holds.
   test:
     needs: core

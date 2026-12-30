@@ -98,6 +98,8 @@ export function texts(words: Words, names: Readonly<Record<string, string>>) {
         return words.refused.usedMeanwhile;
       case "unexpected_place":
         return words.refused.unexpectedPlace;
+      case "bin_too_small":
+        return words.refused.binTooSmall;
       case "failed":
         return words.refused.failed(reason.message);
     }

@@ -14,6 +14,7 @@
 - The window shows the size of the disk, the used and free space, and how much would be free after what is ticked goes.
 - Docker volumes and images that no container needs can be deleted, after a confirmation of their own.
 - macOS: memory kept on the disk has its own row with a hint how to get the space back. Caches in the folder of the system and forgotten temporary files are a question.
+- Windows and Linux: what you choose can go to the Recycle Bin or the Trash. What the Recycle Bin cannot take stays, instead of being deleted for good.
 - Your folders of 1 GB or more are also listed in parts, with the big files inside.
 - An old project says whether the server has everything or what would be lost.
 - An installer says when its program is already installed.

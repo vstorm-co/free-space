@@ -146,7 +146,7 @@ export const scanEventSchema = z.discriminatedUnion("event", [
 
 const reason = z.union([
   z.object({ code: z.literal("no_longer_safe") }).and(verdict),
-  z.object({ code: z.enum(["gone", "used_meanwhile", "unexpected_place"]) }),
+  z.object({ code: z.enum(["gone", "used_meanwhile", "unexpected_place", "bin_too_small"]) }),
   z.object({ code: z.literal("failed"), message: z.string() }),
 ]);
 

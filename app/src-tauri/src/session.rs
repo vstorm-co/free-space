@@ -22,8 +22,6 @@ use freespace_scan::{Progress, SkipReason, Space, scan_with, space};
 use freespace_verdict::Verdict;
 use serde::{Deserialize, Serialize};
 
-/// Moving to the Trash is written only for macOS.
-const HAS_TRASH: bool = cfg!(target_os = "macos");
 const TICK: Duration = Duration::from_millis(80);
 /// APFS gives space back shortly after a deletion returns.
 const SETTLE: Duration = Duration::from_millis(1200);
@@ -162,6 +160,8 @@ pub(crate) enum Reason {
     },
     UsedMeanwhile,
     UnexpectedPlace,
+    /// The Recycle Bin of Windows cannot hold it, so it would be deleted for good.
+    BinTooSmall,
     Failed {
         message: String,
     },
@@ -174,6 +174,7 @@ impl From<Refusal> for Reason {
             Refusal::NoLongerSafe(verdict) => Self::NoLongerSafe { verdict },
             Refusal::UsedMeanwhile => Self::UsedMeanwhile,
             Refusal::UnexpectedPlace => Self::UnexpectedPlace,
+            Refusal::Failed(e) if e.kind() == io::ErrorKind::QuotaExceeded => Self::BinTooSmall,
             Refusal::Failed(e) => Self::Failed {
                 message: e.to_string(),
             },
@@ -330,7 +331,7 @@ impl Session {
                 .enumerate()
                 .map(|(id, candidate)| Item {
                     id,
-                    trash: HAS_TRASH && can_discard(&candidate) && !holding.contains(&id),
+                    trash: can_discard(&candidate) && !holding.contains(&id),
                     erase: can_erase(&candidate),
                     file: candidate.kind == Kind::Personal
                         && candidate.path().is_some_and(Path::is_file),

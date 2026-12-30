@@ -42,7 +42,7 @@ impl Cleaner {
     /// since the Unix epoch: anything written later was not part of the decision.
     ///
     /// # Errors
-    /// After any error the candidate is where it was.
+    /// After any error the candidate is where it was, unless the system lost it on the way.
     pub fn discard(
         &mut self,
         candidate: &Candidate,
@@ -87,7 +87,12 @@ impl Cleaner {
         entry.to_trash = true;
         self.journal.start(&entry)?;
         if let Err(error) = bin(path) {
-            self.journal.stage(&entry.id, Stage::PutBack)?;
+            let stage = if fs::symlink_metadata(path).is_ok() {
+                Stage::PutBack
+            } else {
+                Stage::Interrupted
+            };
+            self.journal.stage(&entry.id, stage)?;
             return Err(error.into());
         }
         self.journal.stage(&entry.id, Stage::Trashed)?;
