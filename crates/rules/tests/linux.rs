@@ -45,14 +45,11 @@ impl Home {
     }
 
     fn usage(&self, path: &Path) -> Usage {
-        Machine::current(&self.path).unwrap().usage(path)
+        Machine::current(&self.path, false).unwrap().usage(path)
     }
 
     fn verdict(&self) -> Verdict {
-        let machine = Machine {
-            check_docker: false,
-            ..Machine::current(&self.path).unwrap()
-        };
+        let machine = Machine::current(&self.path, false).unwrap();
         let tree = scan(&self.path, &scan_options(&self.path)).unwrap();
         let report = analyse(&tree, &machine, &Catalog::built_in().unwrap());
         let found = report.candidates.into_iter();

@@ -11,7 +11,7 @@ For each item, in this order:
 1. **Check again.** A scan may be minutes old and an agent may have started working. If the verdict is no longer safe, the item is left alone and you see why.
 2. **Write to the journal** what is about to happen.
 3. **Set aside** with a single rename, so nothing can start using it halfway.
-4. **Check a second time**, now that it cannot change.
+4. **Check a second time**, now that it cannot change. If a container was started in the meantime with a folder around it, the item goes back.
 5. **Save files** that exist only there, such as `.env`.
 6. **Delete.**
 

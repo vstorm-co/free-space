@@ -13,9 +13,13 @@ An item is safe when all of this is true:
 
 A folder is in use when a running program has a file open in it, works in it or was started from it. This is asked during the scan and twice more during a removal. Programs of other users are not visible.
 
-On Linux a folder is also in use when something is mounted in it or when it is mounted somewhere else. Usage stays unknown, and nothing is called safe, when:
+On Linux a folder is also in use when something is mounted in it or when it is mounted somewhere else.
 
-- a container runs as another user, which is usual with Docker: it may work on one of your folders,
+What a container has open is usually hidden. So while a Docker container runs, every folder mounted in it is in use, with everything inside: mount a project and its `node_modules` stays, mount the whole disk, as some monitoring tools do, and nothing on it is safe. Docker says which containers are its own; which folders are mounted is read from Docker and from Linux itself, so links, renamed folders and volumes made of a folder count too. Folders mounted only in stopped containers are not in use.
+
+Usage stays unknown, and nothing is called safe, when:
+
+- a container cannot be checked: Docker does not answer you without `sudo`, `--no-docker` is set, or the container belongs to something else, such as Podman started as root, containerd or Kubernetes,
 - one of your programs does not let anyone read what it has open; the login session, keepers of keys and the window manager are known exceptions,
 - the system hides processes (`hidepid`),
 - Free Space itself runs in a container, where programs outside are invisible.

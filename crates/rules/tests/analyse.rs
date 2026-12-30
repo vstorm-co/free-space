@@ -48,7 +48,16 @@ impl Home {
         Some(vec![OpenPath {
             path: self.path.join(path),
             program: "node".into(),
+            whole: false,
         }])
+    }
+
+    fn mounted(&self, path: &str) -> Option<Vec<OpenPath>> {
+        let mut open = self.used(path);
+        for path in open.iter_mut().flatten() {
+            path.whole = true;
+        }
+        open
     }
 
     /// Looks at the home `days` from now, so that everything in it has aged.
@@ -302,6 +311,27 @@ fn dependencies_are_offered_only_for_old_projects() {
         doubts(only(&home.report(30), Kind::ProjectDependencies)),
         [Doubt::CannotBeRestored]
     );
+}
+
+#[test]
+fn everything_inside_a_folder_mounted_in_a_container_is_in_use() {
+    let mut home = Home::new();
+    home.write("code/site/package.json", 100);
+    home.write("code/site/pnpm-lock.yaml", 100);
+    home.write("code/site/node_modules/big.js", 60_000_000);
+    let verdict = |home: &Home| {
+        let report = home.report(40);
+        only(&report, Kind::ProjectDependencies).verdict.clone()
+    };
+    // A program that only works in the project does not need them.
+    home.open = home.used("code/site");
+    assert_eq!(verdict(&home), Verdict::Safe { save_first: vec![] });
+    home.open = home.mounted("code/site");
+    let by = vec!["node".into()];
+    let holds = vec![Hold::InUse { by }];
+    assert_eq!(verdict(&home), Verdict::Keep { holds });
+    home.open = home.mounted("code/other");
+    assert_eq!(verdict(&home), Verdict::Safe { save_first: vec![] });
 }
 
 #[test]

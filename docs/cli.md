@@ -16,7 +16,7 @@ Scans the disk and changes nothing.
 |---|---|
 | `--all` | list small items one by one |
 | `--json` | print the full evidence for each item |
-| `--no-docker` | do not ask Docker |
+| `--no-docker` | do not ask Docker; on Linux nothing is safe then while its containers run |
 | `--home <folder>` | work on another home folder |
 
 ## `freespace clean`

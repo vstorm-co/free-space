@@ -42,7 +42,7 @@ enum Command {
         /// Print the result as JSON
         #[arg(long)]
         json: bool,
-        /// Do not ask Docker
+        /// Do not ask Docker. On Linux nothing is safe then while its containers run.
         #[arg(long)]
         no_docker: bool,
         /// List every small item too
@@ -56,7 +56,7 @@ enum Command {
         /// Another home folder
         #[arg(long)]
         home: Option<PathBuf>,
-        /// Do not ask Docker
+        /// Do not ask Docker. On Linux nothing is safe then while its containers run.
         #[arg(long)]
         no_docker: bool,
         /// Skip the confirmation. Needs folders named.
@@ -128,8 +128,7 @@ fn home_or_default(home: Option<PathBuf>) -> io::Result<PathBuf> {
 fn show(home: Option<PathBuf>, json: bool, no_docker: bool, all: bool) -> io::Result<()> {
     let home = home_or_default(home)?;
     let catalog = Catalog::built_in().map_err(io::Error::other)?;
-    let mut machine = Machine::current(&home)?;
-    machine.check_docker = !no_docker;
+    let machine = Machine::current(&home, !no_docker)?;
 
     let (root, options) = scan_root(&machine);
     let tree = scan(root, &options)?;

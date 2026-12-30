@@ -4,10 +4,18 @@
 //! because a missing process looks exactly like an idle folder. Two groups are left out
 //! on purpose:
 //!
-//! - processes of other users, as on macOS, unless they run in a container: those often
-//!   work on a folder of this user that was mounted into it,
+//! - processes of other users, as on macOS, unless they run in a container,
 //! - helpers of the session that nobody may read and that do not work on the user's
 //!   folders, see [`GUARDED`].
+//!
+//! A container often works on a folder of this user that was mounted into it, and what it
+//! has open cannot be read. So every folder mounted in it counts as used, with all that is
+//! inside. Two sources say which ones:
+//!
+//! - Docker, which also has to confirm that the container is one of its own. Any other
+//!   container leaves usage unknown,
+//! - the kernel, whose list of mounts anyone may read. Only there a folder has its present
+//!   name after a rename, and only there a link or a volume made of a folder leads to it.
 
 use std::{
     collections::{BTreeSet, HashMap},
@@ -20,7 +28,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::machine::OpenPath;
+use crate::{
+    docker::{self, Running},
+    machine::OpenPath,
+};
 
 /// The first process namespace of a running system, fixed in the kernel. In any other one,
 /// such as in a container, programs outside are invisible although they may share folders.
@@ -73,7 +84,14 @@ impl View {
     }
 }
 
-pub(crate) fn open_paths() -> Option<Vec<OpenPath>> {
+/// A process in a container that did not let itself be read.
+struct Hidden {
+    dir: PathBuf,
+    containers: Vec<String>,
+    mounts: Vec<Mount>,
+}
+
+pub(crate) fn open_paths(check_docker: bool) -> Option<Vec<OpenPath>> {
     let own = Path::new("/proc/self");
     let own_id = std::process::id();
     if fs::read_link(own).ok()? != Path::new(&own_id.to_string())
@@ -83,13 +101,13 @@ pub(crate) fn open_paths() -> Option<Vec<OpenPath>> {
     }
     let user = fs::metadata(own).ok()?.uid();
     let own_view = fs::read_link(own.join("ns/mnt")).ok()?;
-    let mounts = mounts(&fs::read(own.join("mountinfo")).ok()?)?;
-    if !shows_every_process(&mounts) {
+    let own_mounts = mounts(&fs::read(own.join("mountinfo")).ok()?)?;
+    if !shows_every_process(&own_mounts) {
         return None;
     }
 
-    let mut views = HashMap::from([(own_view.clone(), View::new(mounts, "mount"))]);
-    let mut blind = false;
+    let mut views = HashMap::from([(own_view.clone(), View::new(own_mounts, "mount"))]);
+    let mut hidden = vec![];
     for entry in fs::read_dir("/proc").ok()? {
         let entry = entry.ok()?;
         let name = entry.file_name();
@@ -108,10 +126,73 @@ pub(crate) fn open_paths() -> Option<Vec<OpenPath>> {
             let Some(now) = Process::read(&dir)? else {
                 continue;
             };
-            blind |= !now.is_harmless(user);
+            if now.is_harmless(user) {
+                continue;
+            }
+            if !now.is_contained() || !check_docker {
+                return None;
+            }
+            let Some(mounts) = fs::read(dir.join("mountinfo"))
+                .ok()
+                .and_then(|m| mounts(&m))
+            else {
+                // Fine only when it has ended in the meantime.
+                if Process::read(&dir)?.is_some() {
+                    return None;
+                }
+                continue;
+            };
+            hidden.push(Hidden {
+                dir,
+                containers: now.containers,
+                mounts,
+            });
         }
     }
-    (!blind).then(|| on_this_side(&views, &own_view))?
+    let mut open = on_this_side(&views, &own_view)?;
+    if !hidden.is_empty() {
+        let running = docker::running()?;
+        // A container that ended before Docker was asked is missing from its answer.
+        hidden.retain(|h| !matches!(Process::read(&h.dir), Some(None)));
+        open.extend(in_containers(
+            &hidden,
+            &running,
+            &views.get(&own_view)?.mounts,
+        )?);
+    }
+    Some(open)
+}
+
+/// Folders mounted in containers. `None` when a process belongs to a container that Docker
+/// does not know, such as one of Podman or Kubernetes.
+fn in_containers(
+    hidden: &[Hidden],
+    running: &[Running],
+    ours: &[Mount],
+) -> Option<BTreeSet<OpenPath>> {
+    let whole = |path: PathBuf, container: &Running| OpenPath {
+        path,
+        program: container.name.clone(),
+        whole: true,
+    };
+    // All of them, because one may have started after the processes were listed.
+    let mut open: BTreeSet<_> = running
+        .iter()
+        .flat_map(|c| c.folders.iter().map(move |f| whole(f.clone(), c)))
+        .collect();
+    for process in hidden {
+        let container = running
+            .iter()
+            .find(|c| process.containers.contains(&c.id))?;
+        for mount in &process.mounts {
+            open.extend(
+                reached(mount, ours)
+                    .into_iter()
+                    .map(|p| whole(p, container)),
+            );
+        }
+    }
+    Some(open)
 }
 
 /// Every path as this program sees it. Containers and sandboxes have their own names for
@@ -128,6 +209,7 @@ fn on_this_side(views: &HashMap<PathBuf, View>, own: &Path) -> Option<Vec<OpenPa
                 open.extend(programs.iter().map(|program| OpenPath {
                     path: name.clone(),
                     program: program.clone(),
+                    whole: false,
                 }));
             }
         }
@@ -140,7 +222,9 @@ struct Process {
     /// Effective user.
     user: u32,
     /// It has a process number of its own inside a container or a sandbox.
-    contained: bool,
+    numbered: bool,
+    /// Containers it runs in, one inside another.
+    containers: Vec<String>,
     serves_files: bool,
 }
 
@@ -153,14 +237,21 @@ impl Process {
         let Ok(status) = fs::read(dir.join("status")) else {
             return gone();
         };
+        let Ok(groups) = fs::read(dir.join("cgroup")) else {
+            return gone();
+        };
         let title = fs::read(dir.join("cmdline")).unwrap_or_default();
-        let process = Self::parse(&String::from_utf8_lossy(&status), &title);
+        let process = Self::parse(
+            &String::from_utf8_lossy(&status),
+            &String::from_utf8_lossy(&groups),
+            &title,
+        );
         if process.is_none() { gone() } else { process }
     }
 
     /// The same meaning as [`Process::read`].
     #[allow(clippy::option_option)]
-    fn parse(status: &str, title: &[u8]) -> Option<Option<Self>> {
+    fn parse(status: &str, groups: &str, title: &[u8]) -> Option<Option<Self>> {
         let field = |name: &str| {
             status
                 .lines()
@@ -175,18 +266,37 @@ impl Process {
         Some(Some(Self {
             name: field("Name")?.to_owned(),
             user: field("Uid")?.split_whitespace().nth(1)?.parse().ok()?,
-            contained: field("NSpid")?.split_whitespace().count() > 1,
+            numbered: field("NSpid")?.split_whitespace().count() > 1,
+            containers: containers(groups),
             serves_files: title.windows(13).any(|w| w == b"internal-sftp"),
         }))
+    }
+
+    /// A container started with `--pid=host` shows only in the control groups.
+    fn is_contained(&self) -> bool {
+        self.numbered || !self.containers.is_empty()
     }
 
     /// Whether nothing is lost by not knowing what this process holds.
     fn is_harmless(&self, user: u32) -> bool {
         if self.user != user {
-            return !self.contained;
+            return !self.is_contained();
         }
-        GUARDED.contains(&self.name.as_str()) && !self.serves_files
+        GUARDED.contains(&self.name.as_str()) && !self.serves_files && self.containers.is_empty()
     }
+}
+
+/// Every container engine names the control group of a container after its full number:
+/// `docker-<number>.scope`, `/docker/<number>`, `libpod-<number>.scope` and so on.
+fn containers(groups: &str) -> Vec<String> {
+    let mut found: Vec<String> = groups
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| word.len() == 64 && word.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(str::to_owned)
+        .collect();
+    found.sort();
+    found.dedup();
+    found
 }
 
 /// Adds everything one process holds.
@@ -298,6 +408,18 @@ fn aliases(path: &Path, theirs: &[Mount], ours: &[Mount]) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Names in `ours` of everything that `mount` shows, also when it shows more than one of
+/// our mounts does.
+fn reached(mount: &Mount, ours: &[Mount]) -> Vec<PathBuf> {
+    ours.iter()
+        .filter(|m| m.device == mount.device)
+        .filter_map(|m| match mount.root.strip_prefix(&m.root) {
+            Ok(rest) => Some(join(&m.point, rest)),
+            Err(_) => m.root.starts_with(&mount.root).then(|| m.point.clone()),
+        })
+        .collect()
+}
+
 /// Joining an empty path would add a slash at the end.
 fn join(base: &Path, rest: &Path) -> PathBuf {
     if rest.as_os_str().is_empty() {
@@ -333,7 +455,9 @@ mod tests {
 
     fn process(name: &str, user: u32) -> Process {
         let text = status(name, user, "NSpid:\t7\nVmSize:\t9 kB\n");
-        Process::parse(&text, b"").unwrap().unwrap()
+        Process::parse(&text, "0::/user.slice\n", b"")
+            .unwrap()
+            .unwrap()
     }
 
     fn info(lines: &[&str]) -> Vec<Mount> {
@@ -343,11 +467,11 @@ mod tests {
     #[test]
     fn ended_processes_and_kernel_threads_hold_nothing() {
         let zombie = status("node", 1000, "NSpid:\t7\n");
-        assert!(matches!(Process::parse(&zombie, b""), Some(None)));
+        assert!(matches!(Process::parse(&zombie, "", b""), Some(None)));
         // Its other threads still work.
         let leader = zombie.replace("Threads:\t1", "Threads:\t4");
-        assert!(matches!(Process::parse(&leader, b""), Some(Some(_))));
-        assert!(Process::parse("Name:\tnode\n", b"").is_none());
+        assert!(matches!(Process::parse(&leader, "", b""), Some(Some(_))));
+        assert!(Process::parse("Name:\tnode\n", "", b"").is_none());
     }
 
     #[test]
@@ -364,8 +488,107 @@ mod tests {
     fn processes_of_other_users_matter_only_in_containers() {
         let mut other = process("postgres", 999);
         assert!(other.is_harmless(1000));
-        other.contained = true;
+        other.numbered = true;
         assert!(!other.is_harmless(1000));
+        // With `--pid=host` it has no other number.
+        other.numbered = false;
+        other.containers = vec![number('a')];
+        assert!(!other.is_harmless(1000));
+        // A server in a container is not the one that let this user in.
+        let mut server = process("sshd", 1000);
+        server.containers = vec![number('a')];
+        assert!(!server.is_harmless(1000));
+    }
+
+    fn number(digit: char) -> String {
+        digit.to_string().repeat(64)
+    }
+
+    #[test]
+    fn control_groups_name_the_container() {
+        let (a, b) = (number('a'), number('b'));
+        for groups in [
+            format!("0::/system.slice/docker-{a}.scope\n"),
+            format!("0::/mine.slice/docker-{a}.scope/init.scope\n"),
+            format!("12:pids:/docker/{a}\n11:memory:/docker/{a}\n0::/system.slice\n"),
+            format!("0::/machine.slice/libpod-{a}.scope/container\n"),
+        ] {
+            assert_eq!(containers(&groups), [a.as_str()], "{groups}");
+        }
+        let nested = format!("0::/docker/{b}/kubelet/kubepods/pod1/cri-containerd-{a}.scope\n");
+        assert_eq!(containers(&nested), [a, b]);
+        assert!(containers("0::/user.slice/user-1000.slice/app-org.gnome.scope\n").is_empty());
+    }
+
+    const OURS: &str = "28 1 8:1 / / rw - ext4 /dev/sda1 rw";
+
+    fn hidden(containers: Vec<String>, mounts: &[&str]) -> Hidden {
+        Hidden {
+            dir: "/proc/7".into(),
+            containers,
+            mounts: info(mounts),
+        }
+    }
+
+    fn running(id: String, folders: &[&str]) -> Running {
+        Running {
+            id,
+            name: "shop".into(),
+            folders: folders.iter().map(PathBuf::from).collect(),
+        }
+    }
+
+    #[test]
+    fn folders_mounted_in_a_container_are_in_use_under_all_their_names() {
+        // Docker says how the folder was called at the start, the kernel how it is now.
+        let process = hidden(
+            vec![number('a')],
+            &[
+                "90 80 0:60 / / rw - overlay overlay rw",
+                "91 90 8:1 /home/me/new /work rw - ext4 /dev/sda1 rw",
+            ],
+        );
+        let docker = [running(number('a'), &["/home/me/old"])];
+        let open = in_containers(&[process], &docker, &info(&[OURS])).unwrap();
+        let expected = ["/home/me/new", "/home/me/old"].map(|path| OpenPath {
+            path: path.into(),
+            program: "shop".into(),
+            whole: true,
+        });
+        assert_eq!(open, BTreeSet::from(expected));
+    }
+
+    #[test]
+    fn a_container_unknown_to_docker_leaves_usage_unknown() {
+        let docker = [running(number('a'), &["/home/me/app"])];
+        let ours = info(&[OURS]);
+        let answer = |containers| in_containers(&[hidden(containers, &[])], &docker, &ours);
+        assert!(answer(vec![number('a')]).is_some());
+        // One container inside another is reached through the outer one.
+        assert!(answer(vec![number('b'), number('a')]).is_some());
+        // Podman, containerd, Kubernetes.
+        assert!(answer(vec![number('b')]).is_none());
+        // A namespace of its own and no number: LXC, a sandbox of another user.
+        assert!(answer(vec![]).is_none());
+        // One is enough, whatever the others are.
+        let both = [
+            hidden(vec![number('a')], &[]),
+            hidden(vec![number('b')], &[]),
+        ];
+        assert!(in_containers(&both, &docker, &ours).is_none());
+        assert!(in_containers(&both[..1], &[], &ours).is_none());
+    }
+
+    #[test]
+    fn a_mount_that_shows_more_than_ours_reaches_all_of_it() {
+        let ours = info(&["30 28 0:25 /@home /home rw - btrfs /dev/sda2 rw"]);
+        let reach = |root: &str| {
+            let mount = info(&[&format!("91 90 0:25 {root} /x rw - btrfs /dev/sda2 rw")]);
+            reached(&mount[0], &ours)
+        };
+        assert_eq!(reach("/"), [PathBuf::from("/home")]);
+        assert_eq!(reach("/@home/me"), [PathBuf::from("/home/me")]);
+        assert!(reach("/@").is_empty());
     }
 
     #[test]

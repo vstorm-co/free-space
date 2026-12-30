@@ -12,10 +12,19 @@ use freespace_verdict::Usage;
 use crate::proc::open_paths;
 
 /// A file or working directory held by a running program.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct OpenPath {
     pub path: PathBuf,
     pub program: String,
+    /// Everything below is in use too: the folder is mounted in a container, and what the
+    /// container does there cannot be seen.
+    pub whole: bool,
+}
+
+impl OpenPath {
+    fn holds_around(&self, path: &Path) -> bool {
+        self.whole && path.starts_with(&self.path)
+    }
 }
 
 /// A desktop application.
@@ -39,6 +48,8 @@ pub struct Machine {
     pub apps: Vec<App>,
     /// Files and working directories of running programs, `None` when unknown.
     pub open: Option<Vec<OpenPath>>,
+    /// Whether Docker may be asked: for what it stores, and for the folders its containers
+    /// work on. Without the second answer their usage stays unknown.
     pub check_docker: bool,
     /// Used space of the whole disk. `None` limits the scan to the home folder.
     pub disk_used: Option<u64>,
@@ -51,7 +62,7 @@ impl Machine {
     ///
     /// # Errors
     /// Fails when `home` does not exist.
-    pub fn current(home: &Path) -> io::Result<Self> {
+    pub fn current(home: &Path, check_docker: bool) -> io::Result<Self> {
         let home = dunce::canonicalize(home)?;
         let apps = installed_apps(&home);
         Ok(Self {
@@ -68,8 +79,8 @@ impl Machine {
                     })
                 })
                 .collect(),
-            open: open_paths(),
-            check_docker: true,
+            open: open_paths(check_docker),
+            check_docker,
             disk_used: is_main_home(&home)
                 .then(|| space(&home).map(|s| s.total - s.free))
                 .transpose()?,
@@ -84,7 +95,7 @@ impl Machine {
             Some(open) => {
                 let mut by: Vec<String> = open
                     .iter()
-                    .filter(|o| o.path.starts_with(path))
+                    .filter(|o| o.path.starts_with(path) || o.holds_around(path))
                     .map(|o| o.program.clone())
                     .collect();
                 by.sort();
@@ -98,10 +109,15 @@ impl Machine {
         }
     }
 
+    /// Whether a container can reach `path` through a folder mounted in it.
+    pub fn is_in_container(&self, path: &Path) -> bool {
+        self.open.iter().flatten().any(|o| o.holds_around(path))
+    }
+
     /// Reads again what changes from minute to minute.
     pub fn refresh(&mut self) {
         self.now = now();
-        self.open = open_paths();
+        self.open = open_paths(self.check_docker);
     }
 
     /// Full days since `time`. A time in the future counts as today.
@@ -234,7 +250,7 @@ fn bundle_identifier(app: &Path) -> Option<String> {
 /// Every file the user's processes have open, with their working directories,
 /// executables and loaded libraries.
 #[cfg(target_os = "macos")]
-fn open_paths() -> Option<Vec<OpenPath>> {
+fn open_paths(_check_docker: bool) -> Option<Vec<OpenPath>> {
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt, process::Command, time::Duration};
 
     // The exit code is non-zero whenever any process could not be read, so it says
@@ -258,6 +274,7 @@ fn open_paths() -> Option<Vec<OpenPath>> {
                 paths.push(OpenPath {
                     path: OsStr::from_bytes(path).into(),
                     program: program.clone(),
+                    whole: false,
                 });
             }
             _ => {}
@@ -268,6 +285,6 @@ fn open_paths() -> Option<Vec<OpenPath>> {
 
 /// Not implemented yet. Unknown usage keeps every candidate out of "safe".
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-fn open_paths() -> Option<Vec<OpenPath>> {
+fn open_paths(_check_docker: bool) -> Option<Vec<OpenPath>> {
     None
 }

@@ -175,7 +175,10 @@ impl Cleaner {
         let aside = self.aside(entry);
         // On another disk this fails and nothing happens, which is what we want.
         fs::rename(path, &aside)?;
-        if facts().usage(&aside) != Usage::Idle {
+        let now = facts();
+        // A container started in the meantime may have opened something here before the
+        // folder was moved out of its reach, and nothing would show it.
+        if now.usage(&aside) != Usage::Idle || now.is_in_container(path) {
             return Err(Refusal::UsedMeanwhile);
         }
         if entry.worktree.is_some() {
