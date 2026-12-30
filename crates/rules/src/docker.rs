@@ -16,6 +16,7 @@ const LIMIT: Duration = Duration::from_secs(30);
 /// Enough for a list of containers. Removal asks for it twice per item.
 #[cfg(target_os = "linux")]
 const SHORT_LIMIT: Duration = Duration::from_secs(10);
+const REMOVAL_LIMIT: Duration = Duration::from_secs(600);
 const SMALLEST: u64 = 1_000_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -89,6 +90,17 @@ struct Container {
     /// Names separated by commas.
     mounts: String,
     size: String,
+}
+
+impl Container {
+    /// Docker loses the name when removing a container was interrupted.
+    fn name(&self) -> String {
+        if self.names.is_empty() {
+            self.id.clone()
+        } else {
+            self.names.clone()
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -259,10 +271,29 @@ fn store(host: &str, home: &Path) -> Option<PathBuf> {
 pub fn prune_build_cache() -> std::io::Result<()> {
     let mut command = crate::process::command("docker");
     command.args(["builder", "prune", "--all", "--force"]);
-    match crate::process::output(&mut command, Duration::from_secs(600))? {
+    match crate::process::output(&mut command, REMOVAL_LIMIT)? {
         (true, _) => Ok(()),
         (false, _) => Err(std::io::Error::other("docker builder prune failed")),
     }
+}
+
+/// Asks Docker to delete one volume or image, never with force, so it refuses when any
+/// container needs it. `false` means that it refused and nothing changed.
+///
+/// # Errors
+/// Fails when Docker cannot be asked or does not answer in ten minutes, and for other
+/// resources.
+pub fn remove(resource: &Resource) -> std::io::Result<bool> {
+    let (kind, name) = match resource {
+        Resource::Volume(name) => ("volume", name),
+        Resource::Image(id) => ("image", id),
+        Resource::BuildCache | Resource::Container(_) => {
+            return Err(std::io::ErrorKind::InvalidInput.into());
+        }
+    };
+    let mut command = crate::process::command("docker");
+    command.args([kind, "rm", "--", name]);
+    crate::process::output(&mut command, REMOVAL_LIMIT).map(|(done, _)| done)
 }
 
 /// `None` when any line is not understood, so a format change is not read as "empty".
@@ -363,7 +394,7 @@ fn sort_out(details: &Details, created: &[Created], machine: &Machine) -> Option
             evidence.doubts.push(Doubt::CreatedAgo { days });
         }
         let resource = Resource::Container(container.id.clone());
-        let name = container.names.clone();
+        let name = container.name();
         found.push(candidate(
             resource,
             Topic::StoppedContainers,
@@ -379,9 +410,8 @@ fn sort_out(details: &Details, created: &[Created], machine: &Machine) -> Option
 fn used_by<'a>(containers: impl Iterator<Item = &'a Container>) -> Evidence {
     let (stopped, running): (Vec<_>, Vec<_>) =
         containers.partition(|c| matches!(c.state.as_str(), "exited" | "created" | "dead"));
-    let names = |list: Vec<&Container>| -> Vec<String> {
-        list.into_iter().map(|c| c.names.clone()).collect()
-    };
+    let names =
+        |list: Vec<&Container>| -> Vec<String> { list.into_iter().map(Container::name).collect() };
     let usage = if running.is_empty() {
         Usage::Idle
     } else {
@@ -490,6 +520,7 @@ mod tests {
             check_docker: true,
             disk_used: None,
             full_access: false,
+            scratch: crate::Scratch::default(),
         };
         let created = [Created {
             name: "blog_mongo".into(),

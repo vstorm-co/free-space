@@ -93,6 +93,9 @@ const TOPIC = {
   audio: "audio",
   documents: "document",
   archives: "archive",
+  outside_git: "code",
+  memory: "machine",
+  temporary: "folder",
 } as const satisfies Record<NonNullable<Item["topic"]>, Shape>;
 
 export const GROUP_SHAPE: Record<LabelId, Shape> = {
@@ -124,6 +127,9 @@ const FILE: Partial<Record<NonNullable<Item["topic"]>, Shape>> = {
   audio: "audio",
   documents: "document",
   archives: "archive",
+  outside_git: "code",
+  memory: "machine",
+  temporary: "folder",
 };
 
 export function shapeOf(item: Item): Shape {

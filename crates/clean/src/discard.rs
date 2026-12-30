@@ -55,7 +55,7 @@ impl Cleaner {
             .path()
             .filter(|_| can_discard(candidate))
             .ok_or(Refusal::UnexpectedPlace)?;
-        if !self.may_discard(candidate.kind, path) {
+        if !self.may_discard(candidate.kind, path, machine) {
             return Err(Refusal::UnexpectedPlace);
         }
         match machine.ask_usage(path, Instant::now() + ASKING_AGAIN) {
@@ -98,11 +98,11 @@ impl Cleaner {
         })
     }
 
-    fn may_discard(&self, kind: Kind, path: &Path) -> bool {
+    fn may_discard(&self, kind: Kind, path: &Path, machine: &Machine) -> bool {
         let in_place = match kind {
-            // Programs are the only thing outside the home folder that is offered.
+            // Outside the home folder only programs, caches and temporary files are offered.
             Kind::Program => path.extension().is_some_and(|e| e == "app"),
-            _ => path.starts_with(&self.home),
+            _ => path.starts_with(&self.home) || machine.scratch.holds(path),
         };
         in_place
             && !self.home.starts_with(path)

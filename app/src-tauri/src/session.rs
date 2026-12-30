@@ -11,7 +11,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use freespace_clean::{Bin, Cleaner, Recovered, Refusal, Removed, Stage, can_discard, settle};
+use freespace_clean::{
+    Bin, Cleaner, Recovered, Refusal, Removed, Stage, can_discard, can_erase, settle,
+};
 use freespace_rules::{
     App, Candidate, Catalog, DeadWorktrees, DockerStatus, Kind, Machine, Phase, analyse_with,
     data_dir, scan_root,
@@ -104,6 +106,8 @@ pub(crate) struct Item {
     pub file: bool,
     /// The user may move it to the Trash.
     pub trash: bool,
+    /// The user may delete it for good, because it has no Trash.
+    pub erase: bool,
     #[serde(flatten)]
     pub candidate: Candidate,
 }
@@ -304,6 +308,9 @@ impl Session {
             send(ScanEvent::Phase { phase });
         });
 
+        let holding: Vec<_> = (0..report.candidates.len())
+            .filter(|id| stays_inside(&report.candidates, &report.candidates[*id]).is_some())
+            .collect();
         let number = self.scans.fetch_add(1, Ordering::Relaxed) + 1;
         *lock(&self.last) = Some(Scan {
             number,
@@ -323,7 +330,8 @@ impl Session {
                 .enumerate()
                 .map(|(id, candidate)| Item {
                     id,
-                    trash: HAS_TRASH && can_discard(&candidate),
+                    trash: HAS_TRASH && can_discard(&candidate) && !holding.contains(&id),
+                    erase: can_erase(&candidate),
                     file: candidate.kind == Kind::Personal
                         && candidate.path().is_some_and(Path::is_file),
                     candidate,
@@ -353,6 +361,21 @@ impl Session {
         )
     }
 
+    /// Deletes for good what the user decided on inside Docker.
+    pub(crate) fn erase(
+        &self,
+        choice: &Choice,
+        send: &dyn Fn(CleanEvent),
+    ) -> Result<Summary, Failure> {
+        self.each(
+            choice,
+            send,
+            &mut |cleaner, candidate, _, catalog, facts| {
+                cleaner.erase(candidate, &facts(), catalog)
+            },
+        )
+    }
+
     /// Moves items the user decided on to the Trash.
     pub(crate) fn trash(
         &self,
@@ -360,10 +383,16 @@ impl Session {
         bin: Bin<'_>,
         send: &dyn Fn(CleanEvent),
     ) -> Result<Summary, Failure> {
+        let all = lock(&self.last)
+            .as_ref()
+            .map_or_else(Vec::new, |scan| scan.candidates.clone());
         self.each(
             choice,
             send,
             &mut |cleaner, candidate, since, catalog, facts| {
+                if let Some(inner) = stays_inside(&all, candidate) {
+                    return Err(Refusal::NoLongerSafe(inner.verdict.clone()));
+                }
                 cleaner.discard(candidate, since, &facts(), catalog, bin)
             },
         )
@@ -443,6 +472,19 @@ impl Session {
             Err(std::sync::TryLockError::WouldBlock) => Err(Failure::Busy),
         }
     }
+}
+
+/// A folder goes to the Trash with everything in it, so nothing inside may be a thing
+/// that has to stay.
+fn stays_inside<'a>(all: &'a [Candidate], outer: &Candidate) -> Option<&'a Candidate> {
+    let path = outer.path()?;
+    all.iter().find(|inner| {
+        inner
+            .path()
+            .is_some_and(|p| p != path && p.starts_with(path))
+            && !matches!(inner.verdict, Verdict::Safe { .. })
+            && !can_discard(inner)
+    })
 }
 
 /// Clears the flag on every way out, also after an error or a panic.
@@ -609,6 +651,52 @@ mod tests {
         assert!(bin.join("blob").exists() && !home.path().join(".ghost").exists());
         assert!(home.path().join(".npm/_cacache/blob").exists());
         assert_eq!(events.into_inner()[3]["reason"]["code"], "unexpected_place");
+    }
+
+    #[test]
+    fn a_folder_stays_with_what_has_to_stay_inside() {
+        let (home, session) = session();
+        let result = session.scan(&|_| {}).unwrap();
+        let ghost = id_of(&result, ".ghost");
+        if let Some(scan) = lock(&session.last).as_mut() {
+            let mut inner = scan.candidates[ghost].clone();
+            inner.location =
+                freespace_rules::Location::Path(session.home.join(".ghost").join("work"));
+            inner.verdict = Verdict::Keep { holds: vec![] };
+            scan.candidates.push(inner);
+        }
+        let choice = Choice {
+            scan: result.scan,
+            ids: vec![ghost],
+        };
+        let events = RefCell::new(vec![]);
+        session
+            .trash(&choice, &mut |_| panic!("nothing may move"), &|e| {
+                events.borrow_mut().push(serde_json::to_value(e).unwrap());
+            })
+            .unwrap();
+        assert_eq!(events.into_inner()[1]["reason"]["code"], "no_longer_safe");
+        assert!(home.path().join(".ghost/blob").exists());
+    }
+
+    #[test]
+    fn nothing_on_the_disk_can_be_erased() {
+        let (home, session) = session();
+        let result = session.scan(&|_| {}).unwrap();
+        assert!(result.items.iter().all(|item| !item.erase));
+        let choice = Choice {
+            scan: result.scan,
+            ids: vec![id_of(&result, ".ghost"), id_of(&result, "npm packages")],
+        };
+        let refused = RefCell::new(0);
+        session
+            .erase(&choice, &|e| {
+                *refused.borrow_mut() += usize::from(matches!(e, CleanEvent::Refused { .. }));
+            })
+            .unwrap();
+        assert_eq!(refused.into_inner(), 2);
+        assert!(home.path().join(".ghost/blob").exists());
+        assert!(home.path().join(".npm/_cacache/blob").exists());
     }
 
     #[test]

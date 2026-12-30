@@ -111,5 +111,16 @@
   "Flatpak programs": "Programy Flatpak",
   "also holds what Claude remembers about your projects": "jest tu też to, co Claude pamięta o Twoich projektach",
   "Python environments may be linked to it and would stop working": "środowiska Pythona mogą być z nim połączone i przestałyby działać",
-  "older versions of mise keep installed tools here": "starsze wersje mise trzymają tu zainstalowane narzędzia"
+  "older versions of mise keep installed tools here": "starsze wersje mise trzymają tu zainstalowane narzędzia",
+  "Swift packages": "Pakiety Swift",
+  "Corepack downloads": "Pliki pobrane przez Corepack",
+  "pnpm package list": "Lista pakietów pnpm",
+  "Python environment templates (virtualenv)": "Szablony środowisk Pythona (virtualenv)",
+  "Poetry packages": "Pakiety Poetry",
+  "GitHub CLI cache": "Cache GitHub CLI",
+  "Zen cache": "Cache przeglądarki Zen",
+  "ONNX Runtime for Rust (ort)": "ONNX Runtime dla Rusta (ort)",
+  "Memory moved to the disk": "Pamięć przeniesiona na dysk",
+  "Memory saved for sleep": "Pamięć zapisana na czas uśpienia",
+  "programs you built may be linked to it": "zbudowane przez Ciebie programy mogą być z nim połączone"
 }

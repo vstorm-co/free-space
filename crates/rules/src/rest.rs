@@ -53,26 +53,41 @@ pub(crate) fn app_data(tree: &Tree, machine: &Machine) -> Vec<Candidate> {
 /// Caches of programs without a rule of their own. The system says that everything in
 /// this folder can be rebuilt, but some programs do not follow that.
 pub(crate) fn caches(tree: &Tree, machine: &Machine) -> Vec<Candidate> {
-    tree.find(&machine.home.join("Library/Caches"))
+    caches_in(tree, machine, &machine.home.join("Library/Caches"))
+}
+
+pub(crate) fn caches_in(tree: &Tree, machine: &Machine, folder: &Path) -> Vec<Candidate> {
+    tree.find(folder)
         .map_or(&[][..], |id| tree.children(id))
         .iter()
         .filter(|id| tree.dir(**id).allocated >= SMALLEST)
-        .map(|id| {
-            let name = tree.dir(*id).name.to_string_lossy();
-            let mut evidence = Evidence::new(Restore::Automatic, machine.usage(&tree.path(*id)));
-            if name.starts_with("com.apple.") {
-                evidence.holds.push(Hold::PartOfSystem);
-            } else {
-                evidence.doubts.push(Doubt::Costly {
-                    reason: "usually comes back on its own, but this program is not known".into(),
-                });
-            }
-            Candidate {
-                topic: Some(Topic::Caches),
-                ..Candidate::in_tree(Kind::Known, owner(&name, machine), tree, *id, evidence)
-            }
-        })
+        .map(|id| cache(tree, machine, *id))
         .collect()
+}
+
+/// The same for one folder, when it is in a place for caches.
+pub(crate) fn inspect_cache(tree: &Tree, machine: &Machine, id: DirId) -> Option<Candidate> {
+    let path = tree.path(id);
+    let is_cache = path.parent() == Some(&machine.home.join("Library/Caches"))
+        || (machine.scratch.caches.is_some() && path.parent() == machine.scratch.caches.as_deref());
+    is_cache.then(|| cache(tree, machine, id))
+}
+
+fn cache(tree: &Tree, machine: &Machine, id: DirId) -> Candidate {
+    let path = tree.path(id);
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let mut evidence = Evidence::new(Restore::Automatic, machine.usage(&path));
+    if name.starts_with("com.apple.") {
+        evidence.holds.push(Hold::PartOfSystem);
+    } else {
+        evidence.doubts.push(Doubt::Costly {
+            reason: "usually comes back on its own, but this program is not known".into(),
+        });
+    }
+    Candidate {
+        topic: Some(Topic::Caches),
+        ..Candidate::in_tree(Kind::Known, owner(&name, machine), tree, id, evidence)
+    }
 }
 
 /// Leftovers of the user's places and of the parts of the system.
@@ -152,7 +167,7 @@ fn keep(kind: Kind, name: String, tree: &Tree, id: DirId, hold: Hold) -> Candida
 }
 
 /// `Microsoft Teams` for a folder named `com.microsoft.teams2`.
-fn owner(folder: &str, machine: &Machine) -> String {
+pub(crate) fn owner(folder: &str, machine: &Machine) -> String {
     machine
         .apps
         .iter()

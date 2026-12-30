@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
-import type { Group } from "../core/groups";
+import { useEffect, useRef, useState } from "react";
+import { canGo, type Group } from "../core/groups";
 import { useText } from "../core/i18n";
 import type { Item } from "../core/schema";
 import { GROUP_SHAPE, Icon, shapeOf } from "../icons";
@@ -26,6 +26,7 @@ type Props = {
 
 export function List({ groups, notes, onAccess, onSort, ...rest }: Props) {
   const say = useText().words.list;
+  const [bySize, setBySize] = useState(false);
   return (
     <div data-list className="fade-end -mx-3.5 min-h-0 flex-1 overflow-y-auto pb-6">
       {onAccess && (
@@ -45,25 +46,40 @@ export function List({ groups, notes, onAccess, onSort, ...rest }: Props) {
       )}
       {SECTIONS.map((verdict) => {
         const rows = groups.filter((g) => g.verdict === verdict);
+        const flat = verdict === "decide" && bySize;
         if (rows.length === 0) return null;
         return (
           <section key={verdict} aria-label={say[verdict]}>
             <div className="flex min-h-9 items-center justify-between mt-2 pr-3.5">
               <h2 className="text-grey px-3.5 text-sm font-medium">{say[verdict]}</h2>
-              {rows.some((g) => g.items.some((item) => item.trash)) && (
-                <button
-                  type="button"
-                  className="text-accent hover:bg-soft -mr-3 flex min-h-9 items-center gap-2 rounded-xl px-3 text-sm font-medium"
-                  onClick={onSort}
-                >
-                  <Icon shape="cards" className="stroke-current" />
-                  {say.sort}
-                </button>
+              {verdict === "decide" && (
+                <span className="-mr-3 flex">
+                  <button
+                    type="button"
+                    aria-pressed={bySize}
+                    className={`hover:bg-soft min-h-9 rounded-xl px-3 text-sm font-medium ${bySize ? "text-ink bg-soft" : "text-accent"}`}
+                    onClick={() => setBySize(!bySize)}
+                  >
+                    {say.bySize}
+                  </button>
+                  {rows.some((g) => g.items.some((item) => item.trash)) && (
+                    <button
+                      type="button"
+                      className="text-accent hover:bg-soft flex min-h-9 items-center gap-2 rounded-xl px-3 text-sm font-medium"
+                      onClick={onSort}
+                    >
+                      <Icon shape="cards" className="stroke-current" />
+                      {say.sort}
+                    </button>
+                  )}
+                </span>
               )}
             </div>
-            {rows.map((g) => (
-              <GroupRow key={g.key} group={g} {...rest} />
-            ))}
+            {flat ? (
+              <Biggest items={rows.flatMap((g) => g.items)} {...rest} />
+            ) : (
+              rows.map((g) => <GroupRow key={g.key} group={g} {...rest} />)
+            )}
           </section>
         );
       })}
@@ -77,6 +93,31 @@ export function List({ groups, notes, onAccess, onSort, ...rest }: Props) {
     </div>
   );
 }
+
+/** All questions together, whatever they are. */
+function Biggest({ items, selected, onSelect, onReveal, loadIcons }: BiggestProps) {
+  const sorted = [...items].sort((a, b) => b.allocated - a.allocated);
+  const icons = useIcons(items, true, loadIcons);
+  return (
+    <ul>
+      {sorted.map((item) => (
+        <ItemRow
+          key={item.id}
+          item={item}
+          icon={icons[item.id]}
+          selected={selected.has(item.id)}
+          onSelect={onSelect}
+          onReveal={onReveal}
+          indent="pl-3.5"
+        />
+      ))}
+    </ul>
+  );
+}
+
+type BiggestProps = Pick<Props, "selected" | "onSelect" | "onReveal" | "loadIcons"> & {
+  items: Item[];
+};
 
 /** The same as `duration-350` below. */
 const UNFOLD_MS = 360;
@@ -98,7 +139,7 @@ function GroupRow({
   const row = useRef<HTMLDivElement>(null);
   const isOpen = open === group.key;
   const icons = useIcons(group.items, isOpen, loadIcons);
-  const ids = group.items.map((item) => item.id);
+  const ids = group.items.filter(canGo).map((item) => item.id);
   const on = ids.filter((id) => selected.has(id)).length;
   const state = on === 0 ? "off" : on === ids.length ? "on" : "mixed";
 
@@ -123,7 +164,7 @@ function GroupRow({
         onMouseEnter={() => onHover(group.key)}
         onMouseLeave={() => onHover(null)}
       >
-        {group.verdict === "safe" ? (
+        {ids.length > 0 ? (
           <button
             type="button"
             role="checkbox"
@@ -182,6 +223,7 @@ function GroupRow({
               selected={selected.has(item.id)}
               onSelect={onSelect}
               onReveal={onReveal}
+              indent="pl-12"
             />
           ))}
         </ul>
@@ -194,9 +236,10 @@ type ItemProps = Pick<Props, "onSelect" | "onReveal"> & {
   item: Item;
   icon: string | undefined;
   selected: boolean;
+  indent: string;
 };
 
-function ItemRow({ item, icon, selected, onSelect, onReveal }: ItemProps) {
+function ItemRow({ item, icon, selected, onSelect, onReveal, indent }: ItemProps) {
   const { words, name, explain, size } = useText();
   const body = (
     <>
@@ -214,8 +257,10 @@ function ItemRow({ item, icon, selected, onSelect, onReveal }: ItemProps) {
   );
   const line = "flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-xl py-1.5 text-left";
   return (
-    <li className="hover:bg-soft flex items-center rounded-[14px] pr-1.5 pl-12 transition-colors">
-      {item.verdict === "safe" ? (
+    <li
+      className={`hover:bg-soft flex items-center rounded-[14px] pr-1.5 transition-colors ${indent}`}
+    >
+      {canGo(item) ? (
         <button
           type="button"
           role="checkbox"
@@ -227,7 +272,10 @@ function ItemRow({ item, icon, selected, onSelect, onReveal }: ItemProps) {
           {body}
         </button>
       ) : (
-        <div className={`${line}`}>{body}</div>
+        <div className={line}>
+          {item.verdict === "decide" && <span className="w-5.5 flex-none" />}
+          {body}
+        </div>
       )}
       {"path" in item.location ? (
         <button

@@ -377,6 +377,57 @@ paths = ["AppData/Local/CrashDumps"]
 cost = "needed only to find out why a program crashed"
 
 [[known]]
+name = "Swift packages"
+paths = ["Library/Caches/org.swift.swiftpm", ".cache/org.swift.swiftpm"]
+restore = "automatic"
+
+[[known]]
+name = "Corepack downloads"
+paths = [".cache/node/corepack", "AppData/Local/node/corepack"]
+restore = "automatic"
+
+[[known]]
+name = "pnpm package list"
+paths = ["Library/Caches/pnpm", ".cache/pnpm", "AppData/Local/pnpm-cache"]
+restore = "automatic"
+
+[[known]]
+name = "Python environment templates (virtualenv)"
+paths = ["Library/Caches/virtualenv", ".cache/virtualenv", ".local/share/virtualenv"]
+restore = "automatic"
+environments = true
+
+[[known]]
+name = "Poetry packages"
+paths = [
+  "Library/Caches/pypoetry/cache",
+  "Library/Caches/pypoetry/artifacts",
+  ".cache/pypoetry/cache",
+  ".cache/pypoetry/artifacts",
+  "AppData/Local/pypoetry/Cache/cache",
+  "AppData/Local/pypoetry/Cache/artifacts",
+]
+restore = "automatic"
+
+[[known]]
+name = "GitHub CLI cache"
+topic = "caches"
+paths = [".cache/gh"]
+restore = "automatic"
+
+[[known]]
+name = "Zen cache"
+topic = "caches"
+paths = ["Library/Caches/zen", ".cache/zen"]
+restore = "automatic"
+
+[[known]]
+name = "ONNX Runtime for Rust (ort)"
+paths = ["Library/Caches/ort.pyke.io", ".cache/ort.pyke.io", "AppData/Local/ort.pyke.io"]
+restore = "automatic"
+cost = "programs you built may be linked to it"
+
+[[known]]
 name = "Podman images and volumes"
 paths = [".local/share/containers"]
 owner = "Podman"

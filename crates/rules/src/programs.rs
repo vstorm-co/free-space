@@ -5,9 +5,11 @@ use std::{fs, path::Path, process::Command, time::Duration, time::UNIX_EPOCH};
 use freespace_scan::Tree;
 use freespace_verdict::{Doubt, Evidence, Hold, Restore, Usage};
 
-use crate::{Candidate, Kind, LONG_UNUSED, Machine, machine::App, time::day_of};
+use crate::{Candidate, Kind, Machine, machine::App, time::day_of};
 
 const SMALLEST: u64 = 50_000_000;
+/// Days without use after which a program becomes a question. It can be installed again.
+const UNUSED: u32 = 30;
 
 pub(crate) fn find(tree: &Tree, machine: &Machine) -> Vec<Candidate> {
     let apps: Vec<_> = machine
@@ -29,7 +31,7 @@ pub(crate) fn find(tree: &Tree, machine: &Machine) -> Vec<Candidate> {
             if !matches!(evidence.usage, Usage::InUse { .. }) {
                 match used.map(|time| machine.days_since(time)) {
                     None => evidence.doubts.push(Doubt::NoSignOfUse),
-                    Some(days) if days >= LONG_UNUSED => {
+                    Some(days) if days >= UNUSED => {
                         evidence.doubts.push(Doubt::NotUsedFor { days });
                     }
                     Some(days) => evidence.holds.push(Hold::UsedLately { days }),

@@ -21,7 +21,7 @@ const onlyYou = "Tylko Ty wiesz, co jest ważne";
 const groups: Words["groups"] = {
   safe_worktree: ["Worktrees po agentach", "Kod jest na serwerze"],
   safe_known: ["Pakiety i cache", "Odtworzą się w razie potrzeby"],
-  safe_project_dependencies: ["Zależności starych projektów", "Wrócą po ponownej instalacji"],
+  safe_project_dependencies: ["Zależności starych projektów", "Wrócą po instalacji lub zbudowaniu"],
   safe_docker: ["Cache budowania Dockera", "Żadna warstwa nie jest w użyciu"],
 
   packages: ["Pakiety i cache", "Wymagają Twojej decyzji"],
@@ -42,18 +42,24 @@ const groups: Words["groups"] = {
   audio: ["Muzyka i dźwięk", onlyYou],
   documents: ["Dokumenty", onlyYou],
   archives: ["Archiwa i instalatory", "Mogły zostać po rozpakowaniu"],
+  outside_git: ["Duże pliki w projektach", "Nie ma ich w git"],
+  memory: ["Pamięć na dysku", "Rośnie, gdy brakuje RAM-u"],
+  temporary: ["Stare pliki tymczasowe", "Nieruszane od co najmniej 3 dni"],
   worktree: ["Worktrees do sprawdzenia", "Czegoś nie mogę potwierdzić"],
-  project_dependencies: ["Zależności bez pliku lock", "Mogą nie wrócić w tej samej wersji"],
+  project_dependencies: [
+    "Zależności i pliki budowania",
+    "Projekt jest aktywny albo nie ma pliku lock",
+  ],
   personal: ["Inne pliki i foldery", onlyYou],
   orphan: ["Resztki po programach", "Ustawienia i dane"],
   project: ["Odłożone projekty", "Bez zmian od ponad 3 miesięcy"],
-  program: ["Nieużywane programy", "Nie widać, żeby ktoś je otwierał"],
+  program: ["Nieużywane programy", "Nieotwierane od co najmniej miesiąca"],
   app_data: ["Dane programów", "Ustawienia i pliki robocze"],
   system: ["System", "Części macOS"],
 
   keep_docker: ["Docker w użyciu", "Działające kontenery i ich dane"],
   keep_project: ["Projekty", "Ruszane w ostatnich 3 miesiącach"],
-  keep_program: ["Programy", "Używane w ostatnich 3 miesiącach"],
+  keep_program: ["Programy", "Używane w ostatnim miesiącu"],
   keep_app_data: ["Dane programów", "Porządki zrobisz w ich ustawieniach"],
   keep_system: ["macOS i reszta", "Części systemu i drobne pliki"],
   busy: ["Tego nie ruszam", "W użyciu albo z niezapisaną pracą"],
@@ -77,6 +83,8 @@ function hold(h: Hold): string {
       return `Należy do programu ${h.program.replace(/^\./, "")}`;
     case "used_lately":
       return h.days === 0 ? "Używane dzisiaj" : `Używane ${ago(h.days)}`;
+    case "until_restart":
+      return "Wróci po restarcie albo gdy zamkniesz duże programy";
     case "part_of_system":
       return "Część systemu";
     case "many_small_pieces":
@@ -100,6 +108,8 @@ function doubt(d: Doubt): string {
       return `Git ma wyłączone śledzenie zmian: ${files(d.files)}`;
     case "commits_only_in_local_branch":
       return "Commity są tylko na tym komputerze";
+    case "files_only_here":
+      return `Ma ${files(d.files)} poza git`;
     case "has_submodules":
       return "Ma submoduły, których nie sprawdzam";
     case "owner_not_found":
@@ -126,6 +136,14 @@ function doubt(d: Doubt): string {
       return `Z projektu ${d.project}`;
     case "unnamed":
       return "Docker nazwał go sam, zwykle dla usuniętego już kontenera";
+    case "copy_of_project":
+      return `Druga kopia projektu ${d.project}`;
+    case "used_around":
+      return `W folderze wokół pracuje: ${d.by.slice(0, 3).join(", ")}`;
+    case "not_in_git":
+      return "Nie ma tego w git";
+    case "already_installed":
+      return `Instalator, a ${d.program} jest już zainstalowany`;
     case "costly":
       return d.reason.charAt(0).toUpperCase() + d.reason.slice(1);
   }
@@ -139,6 +157,7 @@ export const pl: Words = {
   ago,
 
   explain: {
+    worktreeOf: (project) => `Worktree projektu ${project}`,
     changedToday: "Zmieniane dzisiaj",
     changed: (days) => `Ostatnia zmiana ${ago(days)}`,
     restoredBy: (command) => `Wróci przez ${command}`,
@@ -188,6 +207,17 @@ export const pl: Words = {
     trash: (unit) => `${unit} do Kosza`,
     inTrash: (unit) => `${unit} w Koszu`,
     certain: (unit) => `${unit} na pewno wróci`,
+    possible: (unit) => `${unit} może wrócić`,
+  },
+  disk: {
+    size: "Dysk",
+    used: "Zajęte",
+    free: "Wolne",
+    after: "Wolne po usunięciu",
+    gained: "Odzyskane",
+    atLeast: (size) => `min. ${size}`,
+    about: (size) => `ok. ${size}`,
+    trash: (size) => `Z tego ${size} wróci, gdy opróżnisz Kosz.`,
   },
   start: {
     title: "Zobaczmy, co zajmuje miejsce",
@@ -211,6 +241,7 @@ export const pl: Words = {
     accessText: "Włącz Free Space na liście, a też je policzę.",
     accessButton: "Daj dostęp",
     sort: "Po kolei",
+    bySize: "Od największych",
     select: (name) => `Zaznacz: ${name}`,
     reveal: (name) => `Pokaż w Finderze: ${name}`,
   },
@@ -218,6 +249,9 @@ export const pl: Words = {
     title: "Niebieskie możesz usunąć",
     empty: "Zaznacz, co usunąć",
     text: "Wszystko, co zaznaczone, da się odtworzyć.",
+    withTrash: (size) => `To, co dodajesz, trafi do Kosza (${size}).`,
+    withDocker: (size) => `Docker usunie swoją część na stałe (${size}).`,
+    rest: "To, co było zaznaczone od początku, da się odtworzyć.",
     shared: (size) => `Zajmuje ${size}, ale część miejsca dzieli z innymi plikami.`,
     free: (size) => `Zwolnij ${size}`,
     nothing: "Zaznacz coś na liście",
@@ -249,9 +283,19 @@ export const pl: Words = {
   },
   confirmTrash: {
     title: (n) => `Przenieść ${plural(n, "pozycję", "pozycje", "pozycji")} do Kosza?`,
+    part: (n) => `Do Kosza: ${plural(n, "pozycja", "pozycje", "pozycji")}.`,
     text: (size) => `Razem ${size}. Miejsce wróci, gdy opróżnisz Kosz.`,
     again: "To, co jest w użyciu albo zmieniło się od skanu, zostanie na miejscu.",
     go: "Przenieś do Kosza",
+    goBoth: "Przenieś i usuń",
+    also: (n, taken, certain) =>
+      `Usunę też na stałe ${plural(n, "pozycję", "pozycje", "pozycji")}, które da się odtworzyć. Zajmują ${taken}, na pewno wróci ${certain}.`,
+  },
+  confirmDocker: {
+    title: (n) => `Z Dockera, bezpowrotnie: ${plural(n, "pozycja", "pozycje", "pozycji")}`,
+    text: (size) =>
+      `Razem ${size}. Docker nie ma Kosza, więc dane z wolumenów znikną na zawsze. Na Macu miejsce może wrócić z opóźnieniem.`,
+    sure: "Nie potrzebuję już tych danych",
   },
   clean: {
     trashing: "Przenoszę do Kosza",

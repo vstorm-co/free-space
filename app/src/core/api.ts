@@ -21,6 +21,8 @@ export type Api = {
   disk(): Promise<Space>;
   scan(onEvent: (event: ScanEvent) => void): Promise<ScanResult>;
   clean(scan: number, ids: number[], onEvent: (event: CleanEvent) => void): Promise<Summary>;
+  /** Deletes for good what the user decided on inside Docker. */
+  erase(scan: number, ids: number[], onEvent: (event: CleanEvent) => void): Promise<Summary>;
   /** Moves items the user decided on to the Trash. */
   trash(scan: number, ids: number[], onEvent: (event: CleanEvent) => void): Promise<Summary>;
   stop(): Promise<void>;
@@ -64,7 +66,7 @@ function channel<T>(schema: z.ZodType<T>, onEvent: (event: T) => void): Channel<
 }
 
 async function change(
-  command: "clean" | "discard",
+  command: "clean" | "discard" | "erase",
   scan: number,
   ids: number[],
   onEvent: (event: CleanEvent) => void,
@@ -78,6 +80,7 @@ export const tauriApi: Api = {
   scan: async (onEvent) =>
     scanResultSchema.parse(await call("scan", { events: channel(scanEventSchema, onEvent) })),
   clean: (scan, ids, onEvent) => change("clean", scan, ids, onEvent),
+  erase: (scan, ids, onEvent) => change("erase", scan, ids, onEvent),
   trash: (scan, ids, onEvent) => change("discard", scan, ids, onEvent),
   stop: async () => {
     await call("stop");

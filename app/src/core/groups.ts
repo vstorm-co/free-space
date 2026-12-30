@@ -55,6 +55,8 @@ function label(item: Item): LabelId {
     case "decide":
       return question(item);
     case "keep":
+      // The one part of the system that the user can do something about.
+      if (item.topic === "memory") return "memory";
       return KEEP[item.kind] ?? "busy";
   }
 }
@@ -81,6 +83,26 @@ export function group(items: Item[]): Group[] {
   for (const { items } of groups.values()) items.sort((a, b) => b.allocated - a.allocated);
   return [...groups.values()].sort(
     (a, b) => ORDER.indexOf(a.verdict) - ORDER.indexOf(b.verdict) || b.allocated - a.allocated,
+  );
+}
+
+/** Whether the user may choose it at all. */
+export const canGo = (item: Item) => item.verdict === "safe" || item.trash || item.erase;
+
+const pathOf = (item: Item) => ("path" in item.location ? item.location.path : null);
+
+function isInside(inner: Item, outer: Item): boolean {
+  const [a, b] = [pathOf(inner), pathOf(outer)];
+  return a !== null && b !== null && (a.startsWith(`${b}/`) || a.startsWith(`${b}\\`));
+}
+
+/** What goes to the Trash together with each folder, because it is inside. */
+export function contents(items: Item[]): ReadonlyMap<number, Item[]> {
+  return new Map(
+    items
+      .filter((item) => item.trash && !item.file)
+      .map((outer) => [outer.id, items.filter((inner) => isInside(inner, outer))] as const)
+      .filter(([, inside]) => inside.length > 0),
   );
 }
 
