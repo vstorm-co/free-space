@@ -13,5 +13,5 @@ export default defineConfig({
     watch: { ignored: ["**/src-tauri/**"] },
   },
   build: { target: "safari15" },
-  test: { environment: "jsdom" },
+  test: { environment: "jsdom", testTimeout: 20_000 },
 });

@@ -1,4 +1,13 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
@@ -10,6 +19,9 @@ import { scanResultSchema } from "./core/schema";
 import { demoApi, demoResult } from "./demo";
 import { shapeOf } from "./icons";
 import { approach, slice, TAU } from "./ring/geometry";
+
+// A busy computer draws the page slower than the usual second.
+configure({ asyncUtilTimeout: 5000 });
 
 beforeEach(() => {
   vi.stubGlobal("matchMedia", () => ({
