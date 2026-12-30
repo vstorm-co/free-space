@@ -25,8 +25,7 @@ pub(crate) fn run(home: &Path, paths: &[PathBuf], no_docker: bool, yes: bool) ->
         )));
     }
     let catalog = Catalog::built_in().map_err(io::Error::other)?;
-    let mut machine = Machine::current(home)?;
-    machine.check_docker = !no_docker;
+    let mut machine = Machine::current(home, !no_docker)?;
     let home = machine.home.clone();
     // Before the scan, because it may put folders back.
     let (mut cleaner, recovered) = Cleaner::open(&home).map_err(|e| match e.kind() {

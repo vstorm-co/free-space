@@ -279,8 +279,7 @@ impl Session {
         // First, because it may put folders back.
         let recovered = settle(&self.home)?;
         let catalog = Catalog::built_in().map_err(Failure::other)?;
-        let mut machine = Machine::current(&self.home)?;
-        machine.check_docker = self.check_docker;
+        let machine = Machine::current(&self.home, self.check_docker)?;
 
         let progress = Progress::default();
         let walked = AtomicBool::new(false);
@@ -383,8 +382,7 @@ impl Session {
         self.stop.store(false, Ordering::Relaxed);
 
         let catalog = Catalog::built_in().map_err(Failure::other)?;
-        let mut machine = Machine::current(&self.home)?;
-        machine.check_docker = self.check_docker;
+        let mut machine = Machine::current(&self.home, self.check_docker)?;
         let before = space(&self.home)?;
         let (mut cleaner, _) = Cleaner::open(&self.home)?;
         let mut facts = || {

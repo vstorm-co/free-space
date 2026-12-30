@@ -13,6 +13,9 @@ use crate::{Candidate, Kind, Location, Machine, Topic, time::day_of};
 
 /// Docker measures every volume, which takes a while.
 const LIMIT: Duration = Duration::from_secs(30);
+/// Enough for a list of containers. Removal asks for it twice per item.
+#[cfg(target_os = "linux")]
+const SHORT_LIMIT: Duration = Duration::from_secs(10);
 const SMALLEST: u64 = 1_000_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -121,24 +124,11 @@ pub(crate) fn find(machine: &Machine) -> Found {
     if !machine.has_program("docker") {
         return DockerStatus::NotInstalled.into();
     }
-    let docker = |args: &[&str]| {
-        crate::process::output(crate::process::command("docker").args(args), LIMIT)
-            .ok()
-            .filter(|(success, _)| *success)
-            .map(|(_, out)| String::from_utf8_lossy(&out).into_owned())
-    };
-    let Some(host) = docker(&[
-        "context",
-        "inspect",
-        "--format",
-        "{{.Endpoints.docker.Host}}",
-    ]) else {
+    let docker = |args: &[&str]| ask(args, LIMIT);
+    let Some(host) = host(LIMIT) else {
         return DockerStatus::NotRunning.into();
     };
-    if !["unix://", "npipe://"]
-        .iter()
-        .any(|p| host.trim().starts_with(p))
-    {
+    if !is_local(&host) {
         return DockerStatus::Remote.into();
     }
     let read = || {
@@ -163,6 +153,91 @@ pub(crate) fn find(machine: &Machine) -> Found {
         },
         None => DockerStatus::NotRunning.into(),
     }
+}
+
+/// `None` when Docker failed or did not answer in time.
+fn ask(args: &[&str], limit: Duration) -> Option<String> {
+    crate::process::output(crate::process::command("docker").args(args), limit)
+        .ok()
+        .filter(|(success, _)| *success)
+        .map(|(_, out)| String::from_utf8_lossy(&out).into_owned())
+}
+
+/// Address of the Docker that the command line talks to.
+fn host(limit: Duration) -> Option<String> {
+    let format = "{{.Endpoints.docker.Host}}";
+    ask(&["context", "inspect", "--format", format], limit)
+}
+
+fn is_local(host: &str) -> bool {
+    ["unix://", "npipe://"]
+        .iter()
+        .any(|p| host.trim().starts_with(p))
+}
+
+/// A running container and the folders of this computer that it works on.
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Running {
+    pub id: String,
+    pub name: String,
+    pub folders: Vec<PathBuf>,
+}
+
+/// `None` when Docker does not answer or is on another computer.
+#[cfg(target_os = "linux")]
+pub(crate) fn running() -> Option<Vec<Running>> {
+    if !is_local(&host(SHORT_LIMIT)?) {
+        return None;
+    }
+    let ids = ask(&["ps", "--no-trunc", "--quiet"], SHORT_LIMIT)?;
+    if ids.trim().is_empty() {
+        return Some(vec![]);
+    }
+    // Only these three fields: the rest includes passwords given to the container.
+    let format = r#"{"Id":{{json .Id}},"Name":{{json .Name}},"Mounts":{{json .Mounts}}}"#;
+    let mut args = vec!["inspect", "--type", "container", "--format", format];
+    args.extend(ids.split_whitespace());
+    mounted(&ask(&args, SHORT_LIMIT)?)
+}
+
+/// One line per container. `None` when any of them is not understood.
+#[cfg(any(target_os = "linux", test))]
+fn mounted(out: &str) -> Option<Vec<Running>> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Inspected {
+        id: String,
+        name: String,
+        mounts: Vec<Mounted>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Mounted {
+        #[serde(rename = "Type")]
+        kind: String,
+        #[serde(default)]
+        source: String,
+    }
+
+    out.lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|line| {
+            let container: Inspected = serde_json::from_str(line).ok()?;
+            let folders = container
+                .mounts
+                .into_iter()
+                // Memory has no folder on the disk.
+                .filter(|m| m.kind != "tmpfs")
+                .map(|m| m.source.starts_with('/').then(|| m.source.into()))
+                .collect::<Option<_>>()?;
+            Some(Running {
+                id: container.id,
+                name: container.name.trim_start_matches('/').to_owned(),
+                folders,
+            })
+        })
+        .collect()
 }
 
 /// `None` when Docker keeps its data outside the home folder.
@@ -502,6 +577,48 @@ mod tests {
         let cache = build_cache(out).unwrap().unwrap();
         assert!(matches!(cache.verdict, Verdict::Safe { .. }));
         assert_eq!(cache.allocated, 2_617_000_000);
+    }
+
+    #[test]
+    fn folders_of_running_containers_are_read() {
+        let out = r#"{"Id":"aa","Name":"/shop","Mounts":[{"Type":"bind","Source":"/home/me/my shop","Destination":"/work","RW":false},{"Type":"tmpfs","Source":"","Destination":"/t"}]}
+{"Id":"bb","Name":"/db","Mounts":[{"Type":"volume","Name":"data","Source":"/var/lib/docker/volumes/data/_data","Driver":"local"}]}
+{"Id":"cc","Name":"/plain","Mounts":[]}
+"#;
+        let running = |id: &str, name: &str, folders: &[&str]| Running {
+            id: id.into(),
+            name: name.into(),
+            folders: folders.iter().map(PathBuf::from).collect(),
+        };
+        assert_eq!(
+            mounted(out).unwrap(),
+            [
+                running("aa", "shop", &["/home/me/my shop"]),
+                running("bb", "db", &["/var/lib/docker/volumes/data/_data"]),
+                running("cc", "plain", &[]),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_container_that_is_not_understood_leaves_all_folders_unknown() {
+        let good = r#"{"Id":"aa","Name":"/shop","Mounts":[]}"#;
+        for bad in [
+            "Error: something",
+            r#"{"Id":"bb","Name":"/db"}"#,
+            r#"{"Id":"bb","Name":"/db","Mounts":null}"#,
+            r#"{"Id":"bb","Name":"/db","Mounts":[{"Type":"bind"}]}"#,
+            r#"{"Id":"bb","Name":"/db","Mounts":[{"Type":"bind","Source":"C:\\work"}]}"#,
+            r#"{"Id":"bb","Name":"/db","Mounts":[{"Type":"new","Source":""}]}"#,
+        ] {
+            assert_eq!(mounted(&format!("{good}\n{bad}")), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn docker_on_another_computer_is_not_local() {
+        assert!(is_local("unix:///var/run/docker.sock\n"));
+        assert!(!is_local("ssh://me@server") && !is_local("tcp://10.0.0.1:2375"));
     }
 
     #[test]

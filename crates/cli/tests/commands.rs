@@ -87,3 +87,37 @@ fn clean_removes_only_what_was_named_and_history_shows_it() {
         "{text}"
     );
 }
+
+/// Run with the real containers of `crates/rules/tests/containers.rs`.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "starts containers"]
+fn nothing_is_safe_while_a_container_runs_and_docker_does_not_answer() {
+    let home = tempfile::tempdir().unwrap();
+    let cache = home.path().join(".npm/_cacache");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("blob"), vec![1; 12_000_000]).unwrap();
+    let docker = |args: &[&str]| {
+        let out = Command::new("docker").args(args).output().unwrap();
+        assert!(out.status.success(), "{args:?}");
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    let verdict = |address: Option<&str>| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_freespace"));
+        command.args(["scan", "--json", "--home"]).arg(home.path());
+        if let Some(address) = address {
+            command.env("DOCKER_HOST", address);
+        }
+        let json: serde_json::Value =
+            serde_json::from_slice(&command.output().unwrap().stdout).unwrap();
+        let mut found = json["candidates"].as_array().unwrap().iter();
+        let cache = found.find(|c| c["name"] == "npm packages").unwrap();
+        cache["verdict"].as_str().unwrap().to_owned()
+    };
+
+    let id = docker(&["run", "--detach", "alpine", "sleep", "300"]);
+    let answers = verdict(None);
+    let silent = verdict(Some("unix:///nonexistent.sock"));
+    docker(&["rm", "--force", &id]);
+    assert_eq!((answers.as_str(), silent.as_str()), ("safe", "decide"));
+}

@@ -99,6 +99,7 @@ impl Home {
                     .map(|p| OpenPath {
                         path: p.to_path_buf(),
                         program: "node".into(),
+                        whole: false,
                     })
                     .collect(),
             ),
@@ -209,6 +210,30 @@ fn work_added_after_the_scan_stops_the_removal() {
     );
     home.assert_worktree_intact();
     assert!(history(&home.path).unwrap().is_empty());
+}
+
+#[test]
+fn a_container_started_during_the_removal_puts_the_folder_back() {
+    let home = Home::with_worktree();
+    let candidate = home.candidate(TASK);
+    let mut calls = 0;
+    let refusal = home
+        .remove_with(&candidate, &mut || {
+            calls += 1;
+            let mut machine = home.machine(&[]);
+            if calls == 2 {
+                // It works on the folder around, which the item has just left.
+                machine.open = Some(vec![OpenPath {
+                    path: home.at(TASK).parent().unwrap().into(),
+                    program: "shop".into(),
+                    whole: true,
+                }]);
+            }
+            machine
+        })
+        .unwrap_err();
+    assert!(matches!(refusal, Refusal::UsedMeanwhile), "{refusal:?}");
+    assert!(home.at(TASK).join("backend").is_dir());
 }
 
 #[test]
