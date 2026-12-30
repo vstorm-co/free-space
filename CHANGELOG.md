@@ -4,6 +4,7 @@
 
 ### Added
 
+- Windows and Linux: the whole disk is scanned, not only the home folder. What is outside the home folder is shown and never offered.
 - Windows: caches of Chrome, Edge, Brave and of programs built on Chromium, such as Slack. They can go when the program is closed.
 
 ### Fixed

@@ -23,6 +23,8 @@ pub struct ScanOptions {
     pub exclude: Vec<PathBuf>,
     /// Directory name suffixes that must not be opened, such as `.photoslibrary`.
     pub exclude_suffixes: Vec<String>,
+    /// Mount points to enter although they look like other volumes.
+    pub volumes: Vec<PathBuf>,
     /// Files at least this big are listed in [`Tree::large_files`].
     pub large_file: u64,
     /// Where to find out how much space is shared with other files. Twice as slow there.
@@ -64,6 +66,7 @@ impl Default for ScanOptions {
         Self {
             exclude: vec![],
             exclude_suffixes: vec![],
+            volumes: vec![],
             large_file: 100_000_000,
             exclusive: Exclusive::Nowhere,
         }
@@ -122,7 +125,8 @@ struct Shared<'a> {
     changed: Condvar,
     options: &'a ScanOptions,
     progress: &'a Progress,
-    device: Option<u64>,
+    /// Volumes that are read. Other ones are skipped.
+    devices: Vec<Option<u64>>,
     /// What to do in folders covered by [`ScanOptions::exclusive`].
     measure: Measure,
 }
@@ -149,6 +153,9 @@ pub fn scan(root: &Path, options: &ScanOptions) -> io::Result<Tree> {
 pub fn scan_with(root: &Path, options: &ScanOptions, progress: &Progress) -> io::Result<Tree> {
     let root = dunce::canonicalize(root)?;
     fs::read_dir(&root)?;
+    let mut devices = vec![device_of(&root)?];
+    // One that is gone is not entered either.
+    devices.extend(options.volumes.iter().filter_map(|v| device_of(v).ok()));
     let shared = Shared {
         state: Mutex::new(State {
             todo: vec![Job {
@@ -165,7 +172,7 @@ pub fn scan_with(root: &Path, options: &ScanOptions, progress: &Progress) -> io:
         changed: Condvar::new(),
         options,
         progress,
-        device: device_of(&root)?,
+        devices,
         measure: if has_snapshots(&root) {
             Measure::Exactly
         } else {
@@ -307,7 +314,7 @@ fn skip_reason(shared: &Shared<'_>, path: &Path, entry: &Entry) -> Option<SkipRe
         Some(SkipReason::Excluded)
     } else if entry.kind == Kind::CloudDir {
         Some(SkipReason::CloudOnly)
-    } else if entry.device != shared.device {
+    } else if !shared.devices.contains(&entry.device) {
         Some(SkipReason::OtherVolume)
     } else {
         None

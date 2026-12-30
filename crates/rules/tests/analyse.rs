@@ -68,7 +68,7 @@ impl Home {
             now: now.duration_since(UNIX_EPOCH).unwrap().as_secs() as i64,
             programs: self.programs.clone(),
             apps: self.apps.clone(),
-            disk_used: None,
+            disk: None,
             full_access: false,
             scratch: Scratch::default(),
             open: self.open.clone(),

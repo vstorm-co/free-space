@@ -1,12 +1,12 @@
 //! Everything the other detectors left, so that the whole disk is accounted for.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use freespace_scan::{DirId, Tree};
 use freespace_verdict::{Doubt, Evidence, Hold, Restore, Usage};
 
 use crate::{
-    Candidate, Kind, Location, Machine, Topic,
+    Candidate, Disk, Kind, Location, Machine, Topic,
     places::{self, Place},
 };
 
@@ -113,47 +113,131 @@ pub(crate) fn places(tree: &Tree, machine: &Machine) -> Vec<Candidate> {
             (machine.home.clone(), "Small files in the home folder"),
         ])
         .map(|(path, name)| (path, name, Hold::ManySmallPieces));
-    let brew = Hold::BelongsToProgram {
-        program: "Homebrew".into(),
-    };
-    let outside = [
-        ("/opt/homebrew", "Homebrew programs", brew),
-        (
-            "/Users",
-            "Other accounts and shared files",
-            Hold::PartOfSystem,
-        ),
-        ("/Applications", "Smaller programs", Hold::ManySmallPieces),
-        ("/opt", "Additional software", Hold::PartOfSystem),
-        ("/Library", "System add-ons and tools", Hold::PartOfSystem),
-        ("/private", "System working files", Hold::PartOfSystem),
-    ]
-    .map(|(path, name, hold)| (Path::new(path).to_path_buf(), name, hold));
     in_home
-        .chain(outside)
+        .chain(outside(tree))
         .filter_map(|(path, name, hold)| {
             let id = tree.find(&path)?;
             Some(keep(Kind::System, name.into(), tree, id, hold))
+        })
+        .chain(others(tree))
+        .collect()
+}
+
+/// Known folders outside the home folder. Nothing in them is ever offered.
+fn outside(tree: &Tree) -> Vec<(PathBuf, &'static str, Hold)> {
+    let brew = Hold::BelongsToProgram {
+        program: "Homebrew".into(),
+    };
+    let accounts = "Other accounts and shared files";
+    let folders = if cfg!(target_os = "macos") {
+        vec![
+            ("/opt/homebrew", "Homebrew programs", brew),
+            ("/Users", accounts, Hold::PartOfSystem),
+            ("/Applications", "Smaller programs", Hold::ManySmallPieces),
+            ("/opt", "Additional software", Hold::PartOfSystem),
+            ("/Library", "System add-ons and tools", Hold::PartOfSystem),
+            ("/private", "System working files", Hold::PartOfSystem),
+        ]
+    } else if cfg!(windows) {
+        vec![
+            ("Users", accounts, Hold::PartOfSystem),
+            ("Program Files", "Installed programs", Hold::PartOfSystem),
+            (
+                "Program Files (x86)",
+                "Installed programs (32-bit)",
+                Hold::PartOfSystem,
+            ),
+            ("ProgramData", "Shared data of programs", Hold::PartOfSystem),
+            ("$Recycle.Bin", "Recycle Bin", Hold::OutsideHome),
+            (
+                "Windows.old",
+                "Previous version of Windows",
+                Hold::PartOfSystem,
+            ),
+        ]
+    } else {
+        vec![
+            ("/home", accounts, Hold::PartOfSystem),
+            ("/var/home", accounts, Hold::PartOfSystem),
+            ("/root", accounts, Hold::PartOfSystem),
+            ("/usr", "Installed programs", Hold::PartOfSystem),
+            ("/opt", "Additional software", Hold::PartOfSystem),
+            ("/var", "System working files", Hold::PartOfSystem),
+        ]
+    };
+    folders
+        .into_iter()
+        // On Windows below the drive, elsewhere the paths are whole.
+        .map(|(path, name, hold)| (tree.root().join(path), name, hold))
+        .collect()
+}
+
+/// Folders that somebody made next to those of the system, such as `C:\games` or `/data`.
+/// What belongs to the system stays with the rest of it.
+fn others(tree: &Tree) -> Vec<Candidate> {
+    const SYSTEM: [&str; 18] = [
+        "bin",
+        "boot",
+        "dev",
+        "etc",
+        "lib",
+        "lib32",
+        "lib64",
+        "proc",
+        "run",
+        "sbin",
+        "sys",
+        "tmp",
+        "lost+found",
+        "Config.Msi",
+        "PerfLogs",
+        "Recovery",
+        "System Volume Information",
+        "Windows",
+    ];
+    let is_whole_disk = tree.root().parent().is_none();
+    if cfg!(target_os = "macos") || !is_whole_disk {
+        return vec![];
+    }
+    let root = tree.find(tree.root());
+    root.map_or(&[][..], |id| tree.children(id))
+        .iter()
+        .filter(|id| tree.dir(**id).allocated >= SMALLEST)
+        .filter_map(|id| {
+            let name = tree.dir(*id).name.to_string_lossy();
+            let of_system = name.starts_with('$') || SYSTEM.contains(&name.as_ref());
+            (!of_system).then(|| {
+                let path = tree.path(*id).to_string_lossy().into_owned();
+                keep(Kind::System, path, tree, *id, Hold::OutsideHome)
+            })
         })
         .collect()
 }
 
 /// The part of the used space that nothing above explains: the system itself, snapshots,
 /// and folders that this program may not open.
-pub(crate) fn unexplained(candidates: &[Candidate], used: u64, full_access: bool) -> Candidate {
+pub(crate) fn unexplained(candidates: &[Candidate], disk: &Disk, full_access: bool) -> Candidate {
     let mut evidence = Evidence::new(Restore::NotKnown, Usage::NotChecked);
     evidence.holds.push(Hold::PartOfSystem);
+    let name = if disk.system.is_none() {
+        "Data without access"
+    } else if cfg!(windows) {
+        "Windows and data without access"
+    } else if cfg!(target_os = "linux") {
+        "Linux and data without access"
+    } else if full_access {
+        "macOS"
+    } else {
+        "macOS and data without access"
+    };
+    let known = candidates.iter().map(|c| c.allocated).sum();
+    let place = disk.system.as_ref().unwrap_or(&disk.root);
     Candidate {
-        allocated: used.saturating_sub(candidates.iter().map(|c| c.allocated).sum()),
+        allocated: disk.used.saturating_sub(known),
         ..Candidate::new(
             Kind::System,
-            if full_access {
-                "macOS"
-            } else {
-                "macOS and data without access"
-            }
-            .into(),
-            Location::Path("/System".into()),
+            name.into(),
+            Location::Path(place.clone()),
             evidence,
         )
     }

@@ -82,7 +82,7 @@ fn with_the_script() {
         open: Some(vec![]),
         ask_about_files: false,
         check_docker: true,
-        disk_used: None,
+        disk: None,
         full_access: false,
         scratch: Scratch::default(),
     };

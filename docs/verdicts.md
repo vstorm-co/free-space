@@ -76,6 +76,12 @@ When RAM runs short, macOS moves memory of programs to the disk. It also keeps a
 
 Programs keep some caches in a folder of the system instead of your home folder. A cache there is a question, and stays while its program runs. A temporary file or folder is a question when nothing uses it and nothing in it has changed for 3 days. Both are shown from 50 MB up; single temporary files from 100 MB.
 
+## Outside your home folder on Windows and Linux
+
+The scan covers the disk that holds your home folder. Other disks, network folders and folders mounted under a second name are left out. When your home folder has a disk or partition of its own, only that one is scanned, because removing things elsewhere would not free space there.
+
+What lies outside the home folder is shown and never offered: installed programs, other accounts, folders somebody made next to those of the system. The folder of Windows is not read. It is counted together with everything the program may not open, as "Windows and data without access" or "Linux and data without access", so the total adds up.
+
 ## Your own files
 
 Photos, videos, music, documents, archives and downloads are always your decision. A folder belongs to a group when most of what fills it is of that kind. A folder with files changed in the last 7 days says so. A folder of 1 GB or more is also shown in parts: folders inside from 500 MB and files from 100 MB. Moving the folder to the Trash takes its parts with it, and a folder that holds something that has to stay cannot be moved. An installer says when its program is already installed.

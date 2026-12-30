@@ -35,13 +35,13 @@ It is free, open source and works offline.
 | Docker | build cache, volumes, unused images, stopped containers, virtual machines |
 | Your files | photos, videos, music, documents, archives, downloads |
 | Programs | ones not opened for three months, data and settings left by removed ones |
-| The system | macOS and whatever the program may not read, so the total adds up |
+| The system | the system, other accounts and whatever the program may not read, so the total adds up |
 
 ## What works where
 
 | | macOS | Linux | Windows |
 |---|---|---|---|
-| Scan and groups | yes | home folder only | home folder only |
+| Scan and groups | whole disk | whole disk | whole disk |
 | Proof that nothing uses a folder | yes | yes, [with exceptions](verdicts.md#programs-in-use) | yes, but not while WSL 2 or Docker Desktop runs |
 | Removal | safe items | safe items | safe items |
 | Moving to the Trash | yes | yes | yes, to the Recycle Bin |

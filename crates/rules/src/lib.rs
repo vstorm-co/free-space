@@ -4,6 +4,7 @@
 mod browser;
 mod catalog;
 mod deps;
+mod disk;
 mod docker;
 mod environments;
 mod git;
@@ -40,6 +41,7 @@ use freespace_verdict::{Doubt, Evidence, Usage, Verdict, judge};
 use serde::Serialize;
 
 pub use catalog::{Catalog, CatalogError, Topic};
+pub use disk::Disk;
 pub use docker::{DockerStatus, Resource, prune_build_cache, remove};
 pub use git::{WorktreeOrigin, forget_worktree, worktree_origin};
 pub use machine::{App, Machine, OpenPath};
@@ -164,7 +166,7 @@ pub fn data_dir(home: &Path) -> PathBuf {
     })
 }
 
-/// The whole disk, or only the home folder when [`Machine::disk_used`] is not set.
+/// The whole disk, or only the home folder when [`Machine::disk`] is not set.
 pub fn scan_root<'a>(machine: &'a Machine, catalog: &Catalog) -> (&'a Path, ScanOptions) {
     let mut options = if machine.full_access {
         // Cloud folders may start downloads even when they may be opened.
@@ -187,14 +189,12 @@ pub fn scan_root<'a>(machine: &'a Machine, catalog: &Catalog) -> (&'a Path, Scan
             known.contains(path) || deps::may_be_dependencies(path, &home)
         }));
     }
-    if machine.disk_used.is_none() {
+    let Some(disk) = &machine.disk else {
         return (&machine.home, options);
-    }
-    // The first holds the same files again, the rest are other disks and devices.
-    options
-        .exclude
-        .extend(["/System", "/Volumes", "/dev"].map(PathBuf::from));
-    (Path::new("/"), options)
+    };
+    options.exclude.extend(disk.exclude.iter().cloned());
+    options.volumes.clone_from(&disk.volumes);
+    (&disk.root, options)
 }
 
 /// Leaves out private data of other apps and cloud folders. Opening them would show
@@ -288,11 +288,11 @@ pub fn analyse_with(
         measure_exclusive(candidate, Some(tree));
     }
     if let Some(store) = &docker.store {
-        take_out(&mut candidates, store, &docker.candidates);
+        take_out(&mut candidates, tree, store, &docker.candidates);
     }
     candidates.extend(docker.candidates);
-    if let Some(used) = machine.disk_used {
-        candidates.push(rest::unexplained(&candidates, used, machine.full_access));
+    if let Some(disk) = &machine.disk {
+        candidates.push(rest::unexplained(&candidates, disk, machine.full_access));
     }
     candidates.sort_by_key(|c| std::cmp::Reverse(c.allocated));
     Report {
@@ -319,15 +319,18 @@ fn ask_usage(candidate: &mut Candidate, machine: &Machine, ask: &mut dyn FnMut(&
     candidate.evidence = evidence;
 }
 
-/// Docker keeps everything in one big file, which was already counted as a folder.
-fn take_out(candidates: &mut [Candidate], store: &Path, inside: &[Candidate]) {
+/// Docker's own folder was already counted, as far as it could be read.
+fn take_out(candidates: &mut [Candidate], tree: &Tree, store: &Path, inside: &[Candidate]) {
+    let Some(counted) = tree.find(store).map(|id| tree.dir(id).allocated) else {
+        return;
+    };
     let holder = candidates
         .iter_mut()
         .filter(|c| c.path().is_some_and(|p| store.starts_with(p)))
         .max_by_key(|c| c.path().map(|p| p.components().count()));
     if let Some(holder) = holder {
-        let bytes = inside.iter().map(|c| c.allocated).sum();
-        holder.allocated = holder.allocated.saturating_sub(bytes);
+        let bytes: u64 = inside.iter().map(|c| c.allocated).sum();
+        holder.allocated = holder.allocated.saturating_sub(bytes.min(counted));
     }
 }
 

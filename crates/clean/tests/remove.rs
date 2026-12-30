@@ -92,7 +92,7 @@ impl Home {
             now: now.as_secs() as i64 + 5 * 86_400,
             programs: HashSet::new(),
             apps: vec![],
-            disk_used: None,
+            disk: None,
             full_access: false,
             scratch: Scratch::default(),
             open: Some(

@@ -86,6 +86,8 @@ function hold(h: Hold): string {
       return "Comes back after a restart, or when you close big programs";
     case "part_of_system":
       return "Part of the system";
+    case "outside_home":
+      return "Outside your home folder, so it is only shown";
     case "many_small_pieces":
       return "Many small files, none of them large";
   }
