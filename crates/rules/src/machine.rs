@@ -180,8 +180,12 @@ fn installed_apps(home: &Path) -> Vec<PathBuf> {
         PathBuf::from("/Applications"),
         "/System/Applications".into(),
         "/usr/share/applications".into(),
+        "/usr/local/share/applications".into(),
+        "/var/lib/flatpak/exports/share/applications".into(),
+        "/var/lib/snapd/desktop/applications".into(),
         home.join("Applications"),
         home.join(".local/share/applications"),
+        home.join(".local/share/flatpak/exports/share/applications"),
     ] {
         for path in names_in(&dir) {
             if path.extension().is_none() {
@@ -227,13 +231,50 @@ fn installed_programs(home: &Path, apps: &[PathBuf]) -> HashSet<String> {
             names
         })
         .collect();
+    // Named after the whole identifier. Programs without a window have no launcher.
+    bins.extend([
+        "/var/lib/flatpak/app".into(),
+        home.join(".local/share/flatpak/app"),
+    ]);
+    let launchers = apps
+        .iter()
+        .filter(|a| a.extension().is_some_and(|e| e == "desktop"))
+        .flat_map(|a| launcher_names(a));
     bins.iter()
         .flat_map(|dir| names_in(dir))
         .chain(apps.iter().cloned())
-        .filter_map(|p| p.file_stem().map(|n| normalise(&n.to_string_lossy())))
+        .flat_map(|p| {
+            // `org.gimp.GIMP` is a whole name, not a file with an ending.
+            [p.file_stem(), p.file_name()]
+                .into_iter()
+                .flatten()
+                .map(|n| normalise(&n.to_string_lossy()))
+                .collect::<Vec<_>>()
+        })
         .chain(identifiers)
+        .chain(launchers)
         .filter(|n| !n.is_empty())
         .collect()
+}
+
+/// Every name under which a Linux program may keep its data: `gedit` for
+/// `org.gnome.gedit.desktop`, its command and its name on screen.
+fn launcher_names(launcher: &Path) -> Vec<String> {
+    let stem = launcher.file_stem().unwrap_or_default().to_string_lossy();
+    let mut names: Vec<_> = stem.split('.').skip(1).map(normalise).collect();
+    // Without the text the name of the file still tells something.
+    for line in fs::read_to_string(launcher).unwrap_or_default().lines() {
+        match line.split_once('=') {
+            Some(("Name" | "StartupWMClass", name)) => names.push(normalise(name)),
+            Some(("Exec" | "TryExec", command)) => {
+                let program = command.split_whitespace().next().unwrap_or_default();
+                let program = Path::new(program.trim_matches('"')).file_name();
+                names.extend(program.map(|p| normalise(&p.to_string_lossy())));
+            }
+            _ => {}
+        }
+    }
+    names
 }
 
 /// `None` for anything that is not a macOS application.
@@ -287,4 +328,21 @@ fn open_paths(_check_docker: bool) -> Option<Vec<OpenPath>> {
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn open_paths(_check_docker: bool) -> Option<Vec<OpenPath>> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_linux_launcher_tells_all_names_of_its_program() {
+        let dir = tempfile::tempdir().unwrap();
+        let launcher = dir.path().join("org.gnome.TextEditor.desktop");
+        let text = "[Desktop Entry]\nName=Text Editor\nExec=/usr/bin/gnome-text-editor %U\n";
+        fs::write(&launcher, text).unwrap();
+        assert_eq!(
+            launcher_names(&launcher),
+            ["gnome", "texteditor", "texteditor", "gnometexteditor"]
+        );
+    }
 }

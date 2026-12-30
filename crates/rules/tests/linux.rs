@@ -188,3 +188,39 @@ fn a_process_that_cannot_be_read_leaves_usage_unknown() {
     drop(running);
     assert_eq!(home.usage(&home.cache()), Usage::Idle);
 }
+
+/// Browsers and programs built on them keep helpers that nobody may look into.
+#[test]
+#[ignore = "needs Google Chrome"]
+fn an_open_browser_does_not_hide_what_is_in_use() {
+    let home = Home::with_cache();
+    let profile = home.path.join("profile");
+    let mut chrome = Command::new("google-chrome")
+        .args([
+            "--headless=new",
+            "--disable-gpu",
+            "--remote-debugging-port=0",
+        ])
+        .arg(format!("--user-data-dir={}", profile.display()))
+        .arg("about:blank")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    // Written once the browser and its helpers run.
+    let ready = profile.join("DevToolsActivePort");
+    for _ in 0..100 {
+        if ready.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let started = ready.exists();
+    let usage = home.usage(&home.cache());
+    let in_profile = home.usage(&profile);
+    chrome.kill().unwrap();
+    chrome.wait().unwrap();
+    assert!(started);
+    assert_eq!(usage, Usage::Idle);
+    assert!(matches!(in_profile, Usage::InUse { .. }), "{in_profile:?}");
+}

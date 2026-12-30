@@ -1,7 +1,7 @@
 //! Folders described in the rule file.
 
 use freespace_scan::Tree;
-use freespace_verdict::{Doubt, Evidence};
+use freespace_verdict::{Doubt, Evidence, Hold, Restore, Usage};
 
 use crate::{Candidate, Catalog, Kind, Machine};
 
@@ -11,13 +11,20 @@ pub(crate) fn find(tree: &Tree, machine: &Machine, catalog: &Catalog) -> Vec<Can
     catalog
         .known
         .iter()
-        .filter_map(|rule| {
-            let id = rule
-                .paths
-                .iter()
-                .find_map(|p| tree.find(&machine.home.join(p)))?;
+        // A program installed in two ways, or an older version, may use more than one.
+        .flat_map(|rule| rule.paths.iter().map(move |path| (rule, path)))
+        .filter_map(|(rule, path)| {
+            let id = tree.find(&machine.home.join(path))?;
             if tree.dir(id).allocated < SMALLEST {
                 return None;
+            }
+            if let Some(program) = &rule.owner {
+                let mut evidence = Evidence::new(Restore::NotKnown, Usage::NotChecked);
+                evidence.holds.push(Hold::BelongsToProgram {
+                    program: program.clone(),
+                });
+                let name = rule.name.clone();
+                return Some(Candidate::in_tree(Kind::AppData, name, tree, id, evidence));
             }
             let mut evidence = Evidence::new(rule.restore(), machine.usage(&tree.path(id)));
             if let Some(reason) = &rule.cost {

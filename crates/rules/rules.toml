@@ -1,7 +1,9 @@
-# Known folders, relative to the home directory. The first existing path wins.
+# Known folders, relative to the home directory. Every existing path is looked at.
+# A folder inside another one from this list comes first.
 #   restore = "automatic" or a command; leave out when the content cannot come back
 #   topic   = what it holds, see `Topic`; leave out for packages
 #   cost    = why the user should decide even though it can be restored
+#   owner   = the program that alone may tidy it up; such a folder is never offered
 
 [[known]]
 name = "Python packages (uv)"
@@ -176,11 +178,225 @@ name = "Photos library"
 topic = "photos"
 paths = ["Pictures/Photos Library.photoslibrary"]
 
+[[known]]
+name = "Rust packages from git"
+paths = [".cargo/git/checkouts"]
+restore = "automatic"
+
+[[known]]
+name = "Gradle versions"
+paths = [".gradle/wrapper/dists"]
+restore = "automatic"
+
+[[known]]
+name = "Cypress"
+paths = ["Library/Caches/Cypress", ".cache/Cypress", "AppData/Local/Cypress/Cache"]
+restore = "npx cypress install"
+
+[[known]]
+name = "Node.js headers"
+paths = ["Library/Caches/node-gyp", ".cache/node-gyp", "AppData/Local/node-gyp/Cache"]
+restore = "automatic"
+
+[[known]]
+name = "Composer packages"
+paths = ["Library/Caches/composer", ".cache/composer", "AppData/Local/Composer"]
+restore = "automatic"
+
+[[known]]
+name = "NuGet downloads"
+paths = [".local/share/NuGet/http-cache", "AppData/Local/NuGet/v3-cache"]
+restore = "automatic"
+
+[[known]]
+name = "C and C++ build cache (ccache)"
+paths = ["Library/Caches/ccache", ".cache/ccache"]
+restore = "automatic"
+
+[[known]]
+name = "Build cache (sccache)"
+paths = ["Library/Caches/Mozilla.sccache", ".cache/sccache", "AppData/Local/Mozilla/sccache"]
+restore = "automatic"
+
+[[known]]
+name = "mise downloads"
+paths = ["Library/Caches/mise", ".cache/mise"]
+restore = "automatic"
+
+[[known]]
+name = "Colima downloads"
+paths = ["Library/Caches/colima", ".cache/colima"]
+restore = "automatic"
+
+[[known]]
+name = "Lima downloads"
+paths = ["Library/Caches/lima", ".cache/lima"]
+restore = "automatic"
+
+[[known]]
+name = "Thumbnails"
+topic = "caches"
+paths = [".cache/thumbnails"]
+restore = "automatic"
+
+[[known]]
+name = "Graphics cache (Mesa)"
+topic = "caches"
+paths = [".cache/mesa_shader_cache", ".cache/mesa_shader_cache_db"]
+restore = "automatic"
+
+[[known]]
+name = "Graphics cache (NVIDIA)"
+topic = "caches"
+paths = [".cache/nvidia/GLCache", ".nv/GLCache"]
+restore = "automatic"
+
+[[known]]
+name = "pnpm packages"
+paths = ["Library/pnpm/store", ".local/share/pnpm/store", "AppData/Local/pnpm/store"]
+restore = "automatic"
+cost = "projects may be linked to it; `pnpm store prune` removes only what none of them needs"
+
+[[known]]
+name = "Poetry environments"
+topic = "tools"
+paths = [
+  "Library/Caches/pypoetry/virtualenvs",
+  ".cache/pypoetry/virtualenvs",
+  "AppData/Local/pypoetry/Cache/virtualenvs",
+]
+restore = "poetry install"
+cost = "each project needs `poetry install` again"
+
+[[known]]
+name = "Bazel build files"
+paths = ["Library/Caches/bazel", ".cache/bazel"]
+restore = "automatic"
+cost = "the next build starts from zero"
+
+[[known]]
+name = "Deno cache"
+paths = ["Library/Caches/deno", ".cache/deno", "AppData/Local/deno"]
+restore = "automatic"
+cost = "may hold data saved by Deno programs"
+
+[[known]]
+name = "Dart and Flutter packages"
+paths = [".pub-cache", "AppData/Local/Pub/Cache"]
+restore = "dart pub get"
+cost = "tools installed with `dart pub global` disappear too"
+
+[[known]]
+name = "vcpkg packages"
+paths = ["AppData/Local/vcpkg/archives", ".cache/vcpkg/archives"]
+restore = "automatic"
+cost = "they must be compiled again, which takes long"
+
+[[known]]
+name = "Conda packages"
+paths = ["miniconda3/pkgs", "anaconda3/pkgs", "miniforge3/pkgs", ".conda/pkgs"]
+restore = "conda install"
+cost = "some environments may be linked to it; `conda clean` checks more"
+
+[[known]]
+name = "Conda and its environments"
+topic = "tools"
+paths = ["miniconda3", "anaconda3", "miniforge3"]
+cost = "Python environments inside stop working"
+
+[[known]]
+name = "LM Studio models"
+topic = "models"
+paths = [".lmstudio/models", ".cache/lm-studio/models"]
+cost = "may include models you added yourself"
+
+[[known]]
+name = "Whisper models"
+topic = "models"
+paths = [".cache/whisper"]
+restore = "automatic"
+cost = "models take long to download"
+
+[[known]]
+name = "Hugging Face transfers"
+topic = "models"
+paths = [".cache/huggingface/xet"]
+restore = "automatic"
+cost = "interrupted uploads must start again"
+
+[[known]]
+name = "Android emulators"
+topic = "tools"
+paths = [".android/avd"]
+cost = "apps and data saved in the emulators are lost"
+
+[[known]]
+name = "Android SDK"
+topic = "tools"
+paths = ["Library/Android/sdk", "Android/Sdk", "AppData/Local/Android/Sdk"]
+cost = "Android projects cannot be built without it"
+
+[[known]]
+name = "iPhone simulators"
+topic = "tools"
+paths = ["Library/Developer/CoreSimulator/Devices"]
+cost = "apps and data saved in the simulators are lost"
+
+[[known]]
+name = "Xcode archives"
+topic = "tools"
+paths = ["Library/Developer/Xcode/Archives"]
+cost = "needed to read crash reports of versions you released"
+
+[[known]]
+name = "Xcode support for iPhones"
+topic = "tools"
+paths = ["Library/Developer/Xcode/iOS DeviceSupport"]
+restore = "connect the phone again"
+cost = "comes back only after you connect the same phone"
+
+[[known]]
+name = "Claude virtual machine"
+topic = "tools"
+paths = ["Library/Application Support/Claude/vm_bundles"]
+cost = "a large download, and it may hold files of your sessions"
+
+[[known]]
+name = "Archived Codex history"
+topic = "history"
+paths = [".codex/archived_sessions"]
+
+[[known]]
+name = "Crash dumps"
+topic = "caches"
+paths = ["AppData/Local/CrashDumps"]
+cost = "needed only to find out why a program crashed"
+
+[[known]]
+name = "Podman images and volumes"
+paths = [".local/share/containers"]
+owner = "Podman"
+
+[[known]]
+name = "Lima virtual machines"
+paths = [".lima"]
+owner = "Lima"
+
+[[known]]
+name = "OrbStack containers"
+paths = ["Library/Group Containers/HUAQ24HBR6.dev.orbstack"]
+owner = "OrbStack"
+
+[[known]]
+name = "Flatpak programs"
+paths = [".local/share/flatpak"]
+owner = "Flatpak"
+
 [owners]
 # Dot-folders that are never reported: keys, settings and system data.
 protected = [
   ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".config", ".local", ".docker", ".password-store",
-  ".Trash", "free-space", ".cups", ".cert", ".zsh_sessions", ".oh-my-zsh", ".cache",
+  ".Trash", ".var", ".snap", "free-space", ".cups", ".cert", ".zsh_sessions", ".oh-my-zsh", ".cache",
   # Inside Library/Application Support
   "Caches", "default_ckAssets", "Free Space",
 ]
@@ -190,6 +406,8 @@ protected = [
 ".aspnet" = ["dotnet"]
 ".templateengine" = ["dotnet"]
 ".nuget" = ["dotnet"]
+".mozilla" = ["firefox", "thunderbird"]
+"JetBrains" = ["pycharm", "intellijidea", "webstorm", "goland", "rustrover", "clion", "phpstorm", "datagrip", "rider"]
 ".idea" = ["pycharm", "intellijidea", "webstorm", "goland", "rustrover", "clion", "phpstorm", "datagrip", "rider"]
 ".hf-cli" = ["hf"]
 ".swiftpm" = ["swift"]

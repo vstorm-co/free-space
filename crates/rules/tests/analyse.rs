@@ -553,3 +553,87 @@ fn programs_in_the_home_folder_are_programs() {
     assert_eq!(only(&report, Kind::Program).name, "Editor");
     assert!(!report.candidates.iter().any(|c| c.kind == Kind::Personal));
 }
+
+#[test]
+fn every_place_of_a_known_cache_is_found() {
+    let home = Home::new();
+    home.write(".cache/composer/a", 12_000_000);
+    home.write("Library/Caches/composer/a", 12_000_000);
+    let report = home.report(0);
+    let found = report.candidates.iter().filter(|c| c.kind == Kind::Known);
+    assert_eq!(found.count(), 2, "{:#?}", report.candidates);
+}
+
+#[test]
+fn stores_with_their_own_tidying_up_are_never_offered() {
+    let home = Home::new();
+    home.write(
+        ".local/share/containers/storage/volumes/db/data",
+        30_000_000,
+    );
+    home.write(".lima/default/disk", 30_000_000);
+    home.write(".var/app/org.gimp.GIMP/data", 60_000_000);
+    let report = home.report(400);
+    let named = |name: &str| report.candidates.iter().find(|c| c.name == name).unwrap();
+    for (name, program) in [
+        ("Podman images and volumes", "Podman"),
+        ("Lima virtual machines", "Lima"),
+    ] {
+        assert_eq!(
+            holds(named(name)),
+            [Hold::BelongsToProgram {
+                program: program.into()
+            }]
+        );
+    }
+    // The program is gone, but its documents may be the only copy.
+    assert_eq!(
+        doubts(named("org.gimp.GIMP")),
+        [Doubt::OwnerNotFound, Doubt::CannotBeRestored]
+    );
+    let all = report.candidates.iter();
+    assert!(!all.clone().any(|c| c.name == ".var" || c.name == ".local"));
+    assert!(
+        !all.clone()
+            .any(|c| matches!(c.verdict, Verdict::Safe { .. }))
+    );
+}
+
+#[test]
+fn data_of_an_installed_flatpak_program_stays() {
+    let mut home = Home::new();
+    home.write(".var/app/org.gimp.GIMP/data", 60_000_000);
+    home.write("snap/firefox/common/profile", 160_000_000);
+    home.programs.insert("orggimpgimp".into());
+    let report = home.report(400);
+    for name in ["org.gimp.GIMP", "firefox"] {
+        let found = report.candidates.iter().find(|c| c.name == name).unwrap();
+        assert_eq!(found.kind, Kind::AppData, "{name}");
+    }
+    assert!(!report.candidates.iter().any(|c| c.kind == Kind::Personal));
+}
+
+#[test]
+fn places_with_names_in_another_language_are_the_users_own() {
+    let home = Home::new();
+    fs::create_dir_all(home.path.join(".config")).unwrap();
+    let settings = "XDG_DOWNLOAD_DIR=\"$HOME/Pobrane\"\n";
+    fs::write(home.path.join(".config/user-dirs.dirs"), settings).unwrap();
+    home.write("Pobrane/film/part", 120_000_000);
+    let report = home.report(0);
+    let found = only(&report, Kind::Personal);
+    assert_eq!(
+        (found.name.as_str(), found.topic),
+        ("film", Some(Topic::Downloads))
+    );
+}
+
+#[test]
+fn an_environment_inside_a_cache_is_a_question() {
+    let home = Home::new();
+    home.write(".cache/pypoetry/virtualenvs/app/lib.py", 30_000_000);
+    let report = home.report(400);
+    let found = only(&report, Kind::Known);
+    assert_eq!(found.name, "Poetry environments");
+    assert!(matches!(doubts(found), [Doubt::Costly { .. }]));
+}

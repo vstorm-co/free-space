@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- About 30 more known folders, among them Gradle, NuGet, Cypress, Composer, ccache, sccache, pnpm, Poetry, Conda, Bazel, LM Studio, Android and Xcode. What cannot be proven restorable is a question.
+- Linux: programs from Flatpak and Snap are recognised, and the user's folders are found under their names in any language.
+
+### Changed
+
+- A scan of the whole disk on macOS takes about a fifth less time.
+- Every copy of a known cache is found, not only the first one.
+
+### Fixed
+
+- Linux: data of Flatpak programs and Podman's images and volumes could look like leftovers of a removed program. They now stay.
+
 ## 0.1.0
 
 ### Added

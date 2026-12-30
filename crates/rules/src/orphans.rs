@@ -23,6 +23,7 @@ pub(crate) fn find(tree: &Tree, machine: &Machine, catalog: &Catalog) -> Vec<Can
     let nested = [
         ".local/share",
         ".cache",
+        ".var/app",
         "Library/Application Support",
         "Library/Containers",
     ]

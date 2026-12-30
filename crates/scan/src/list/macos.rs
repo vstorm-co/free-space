@@ -11,7 +11,7 @@ use std::{
     path::Path,
 };
 
-use super::{Entry, Kind};
+use super::{Entry, Kind, Measure};
 
 const BUFFER_WORDS: usize = 16 * 1024;
 
@@ -27,16 +27,39 @@ const COMMON_INODE: u32 = 0x200_0000;
 const FILE_LINKS: u32 = 0x1;
 const FILE_ALLOCATED: u32 = 0x4;
 const EXTENDED_PRIVATE_SIZE: u32 = 0x8;
+const EXTENDED_FLAGS: u32 = 0x200;
+const MAY_SHARE_BLOCKS: u64 = 0x1;
+const SHARES_ALL_BLOCKS: u64 = 0x40;
 const OPTION_EXTENDED: u64 = 0x20;
 const TYPE_DIR: u32 = 2;
 const FLAG_DATALESS: u32 = 0x4000_0000;
 
 pub(crate) fn list(
     dir: &Path,
-    exclusive: bool,
+    measure: Measure,
     buffer: &mut Vec<u64>,
     out: &mut Vec<Entry>,
 ) -> io::Result<()> {
+    let extended = match measure {
+        Measure::No => 0,
+        Measure::ByFlags => EXTENDED_FLAGS,
+        Measure::Exactly => EXTENDED_PRIVATE_SIZE,
+    };
+    if read(dir, extended, buffer, out)? || measure != Measure::ByFlags {
+        return Ok(());
+    }
+    // A clone changed later shares only a part, and only the slow question tells how much.
+    out.clear();
+    read(dir, EXTENDED_PRIVATE_SIZE, buffer, out).map(drop)
+}
+
+/// Tells whether the sizes in [`Entry::exclusive`] are settled.
+fn read(
+    dir: &Path,
+    extended: u32,
+    buffer: &mut Vec<u64>,
+    out: &mut Vec<Entry>,
+) -> io::Result<bool> {
     buffer.resize(BUFFER_WORDS, 0);
     let path = CString::new(dir.as_os_str().as_bytes())?;
     // SAFETY: `path` is a valid NUL-terminated string.
@@ -65,9 +88,10 @@ pub(crate) fn list(
         volattr: 0,
         dirattr: 0,
         fileattr: FILE_LINKS | FILE_ALLOCATED,
-        // Asking about shared blocks doubles the time of a listing.
-        forkattr: if exclusive { EXTENDED_PRIVATE_SIZE } else { 0 },
+        // Asking for the private size doubles the time of a listing.
+        forkattr: extended,
     };
+    let mut settled = true;
     loop {
         // SAFETY: the buffer is writable for the length passed, and `wanted` outlives the call.
         let count = unsafe {
@@ -80,14 +104,14 @@ pub(crate) fn list(
             )
         };
         match count {
-            0 => return Ok(()),
+            0 => return Ok(settled),
             n if n < 0 => return Err(io::Error::last_os_error()),
             n => {
                 // SAFETY: the same initialised allocation, viewed as bytes.
                 let bytes = unsafe {
                     std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), buffer.len() * 8)
                 };
-                parse(bytes, n as usize, out)?;
+                settled &= parse(bytes, n as usize, out)?;
             }
         }
     }
@@ -121,8 +145,10 @@ fn malformed() -> io::Error {
 }
 
 /// Attributes come in bit order, except the error, which directly follows the returned set.
-fn parse(bytes: &[u8], count: usize, out: &mut Vec<Entry>) -> io::Result<()> {
+/// Tells whether the flags, if asked for, settled what every file shares.
+fn parse(bytes: &[u8], count: usize, out: &mut Vec<Entry>) -> io::Result<bool> {
     let mut start = 0;
+    let mut settled = true;
     for _ in 0..count {
         let mut r = Reader { bytes, at: start };
         let length = r.u32()? as usize;
@@ -184,6 +210,15 @@ fn parse(bytes: &[u8], count: usize, out: &mut Vec<Entry>) -> io::Result<()> {
         };
         let private = if extended & EXTENDED_PRIVATE_SIZE != 0 {
             r.u64()?
+        } else if extended & EXTENDED_FLAGS != 0 {
+            match r.u64()? {
+                flags if flags & SHARES_ALL_BLOCKS != 0 => 0,
+                flags if flags & MAY_SHARE_BLOCKS == 0 => allocated,
+                _ => {
+                    settled &= kind == TYPE_DIR || links > 1;
+                    0
+                }
+            }
         } else {
             0
         };
@@ -205,5 +240,5 @@ fn parse(bytes: &[u8], count: usize, out: &mut Vec<Entry>) -> io::Result<()> {
         });
         start += length;
     }
-    Ok(())
+    Ok(settled)
 }

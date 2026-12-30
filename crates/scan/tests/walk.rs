@@ -1,10 +1,10 @@
 #![allow(clippy::unwrap_used)] // Helpers outside `#[test]` functions may fail the test too.
 
-use std::{fs, path::Path};
+use std::{fs, path::Path, sync::Arc};
 
 #[cfg(unix)]
 use freespace_scan::SkipReason;
-use freespace_scan::{Markers, ScanOptions, scan};
+use freespace_scan::{Exclusive, Markers, ScanOptions, scan};
 
 fn write(path: &Path, bytes: usize) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -50,7 +50,7 @@ fn counts_a_hard_linked_file_once_and_never_promises_its_space() {
     let total = scan(
         dir.path(),
         &ScanOptions {
-            exclusive: true,
+            exclusive: Exclusive::Everywhere,
             ..Default::default()
         },
     )
@@ -62,7 +62,7 @@ fn counts_a_hard_linked_file_once_and_never_promises_its_space() {
         "{}",
         total.allocated
     );
-    assert_eq!(total.exclusive, 0);
+    assert_eq!(total.exclusive, Some(0));
 }
 
 #[cfg(target_os = "macos")]
@@ -79,7 +79,7 @@ fn a_clone_gives_back_no_space_on_its_own() {
     let total = scan(
         dir.path(),
         &ScanOptions {
-            exclusive: true,
+            exclusive: Exclusive::Everywhere,
             ..Default::default()
         },
     )
@@ -87,7 +87,11 @@ fn a_clone_gives_back_no_space_on_its_own() {
     .total()
     .clone();
     assert!(total.allocated >= 8_000_000);
-    assert!(total.exclusive < 1_000_000, "{}", total.exclusive);
+    assert!(
+        total.exclusive.unwrap() < 1_000_000,
+        "{:?}",
+        total.exclusive
+    );
 }
 
 #[cfg(unix)]
@@ -135,4 +139,58 @@ fn progress_ends_at_the_totals() {
     let tree = freespace_scan::scan_with(dir.path(), &ScanOptions::default(), &progress).unwrap();
     assert_eq!(progress.files(), 2);
     assert_eq!(progress.bytes(), tree.total().allocated);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_partly_changed_clone_is_measured_exactly() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    write(&dir.path().join("original"), 8_000_000);
+    let clone = dir.path().join("clone");
+    let status = std::process::Command::new("cp")
+        .arg("-c")
+        .args([&dir.path().join("original"), &clone])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let mut file = fs::OpenOptions::new().write(true).open(&clone).unwrap();
+    file.write_all(&vec![9; 2_000_000]).unwrap();
+    file.sync_all().unwrap();
+    write(&dir.path().join("own"), 1_000_000);
+
+    let options = ScanOptions {
+        exclusive: Exclusive::Everywhere,
+        ..Default::default()
+    };
+    let tree = scan(dir.path(), &options).unwrap();
+    let certain = tree.total().exclusive.unwrap();
+    // The changed part exists in both files, so each has 2 MB of its own.
+    assert!((4_900_000..5_300_000).contains(&certain), "{certain}");
+}
+
+#[test]
+fn shared_space_is_measured_only_where_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    write(&dir.path().join("cache/deep/file"), 10_000);
+    write(&dir.path().join("project/node_modules/a/file"), 10_000);
+    write(&dir.path().join("project/src/file"), 10_000);
+    write(&dir.path().join("worktree/.git"), 10);
+    write(&dir.path().join("worktree/src/file"), 10_000);
+
+    let root = dunce::canonicalize(dir.path()).unwrap();
+    let options = ScanOptions {
+        exclusive: Exclusive::In(Arc::new(|path| {
+            path.ends_with("cache") || path.ends_with("node_modules")
+        })),
+        ..Default::default()
+    };
+    let tree = scan(&root, &options).unwrap();
+    let measured = |path: &str| {
+        let id = tree.find(&root.join(path)).unwrap();
+        tree.dir(id).exclusive.is_some()
+    };
+    assert!(measured("cache") && measured("cache/deep"));
+    assert!(measured("project/node_modules/a") && measured("worktree/src"));
+    assert!(!measured("project") && !measured("project/src") && !measured(""));
 }

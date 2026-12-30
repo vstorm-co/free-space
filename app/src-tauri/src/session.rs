@@ -285,7 +285,7 @@ impl Session {
         let walked = AtomicBool::new(false);
         let tree = thread::scope(|scope| {
             let walk = scope.spawn(|| {
-                let (root, options) = scan_root(&machine);
+                let (root, options) = scan_root(&machine, &catalog);
                 let tree = scan_with(root, &options, &progress);
                 walked.store(true, Ordering::Relaxed);
                 tree

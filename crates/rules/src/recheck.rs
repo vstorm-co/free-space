@@ -35,7 +35,7 @@ pub fn recheck(
     };
     let mut found = look(candidate.kind, path, &tree, machine, catalog);
     if let Some(found) = &mut found {
-        crate::measure_exclusive(found);
+        crate::measure_exclusive(found, None);
     }
     Ok(found)
 }
