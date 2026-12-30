@@ -61,9 +61,9 @@ impl Home {
     }
 
     /// Looks at the home `days` from now, so that everything in it has aged.
-    fn report(&self, days: u64) -> Report {
+    fn machine(&self, days: u64) -> Machine {
         let now = SystemTime::now() + Duration::from_secs(days * DAY);
-        let machine = Machine {
+        Machine {
             home: self.path.clone(),
             now: now.duration_since(UNIX_EPOCH).unwrap().as_secs() as i64,
             programs: self.programs.clone(),
@@ -72,7 +72,11 @@ impl Home {
             full_access: false,
             open: self.open.clone(),
             check_docker: false,
-        };
+        }
+    }
+
+    fn report(&self, days: u64) -> Report {
+        let machine = self.machine(days);
         let tree = scan(&self.path, &scan_options(&self.path)).unwrap();
         analyse(&tree, &machine, &Catalog::built_in().unwrap())
     }
@@ -636,4 +640,37 @@ fn an_environment_inside_a_cache_is_a_question() {
     let found = only(&report, Kind::Known);
     assert_eq!(found.name, "Poetry environments");
     assert!(matches!(doubts(found), [Doubt::Costly { .. }]));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cache_that_environments_are_linked_to_is_a_question() {
+    let home = Home::new();
+    home.write(".cache/uv/archive/blob", 12_000_000);
+    let env = home.path.join("code/app/.venv");
+    let package = env.join("lib/python3.13/site-packages/x-1.dist-info");
+    fs::create_dir_all(&package).unwrap();
+    fs::write(env.join("pyvenv.cfg"), "").unwrap();
+    let metadata = package.join("METADATA");
+    fs::write(&metadata, "").unwrap();
+    assert!(matches!(
+        only(&home.report(0), Kind::Known).verdict,
+        Verdict::Safe { .. }
+    ));
+
+    fs::remove_file(&metadata).unwrap();
+    std::os::unix::fs::symlink(home.path.join(".cache/uv/archive/blob"), &metadata).unwrap();
+    let report = home.report(0);
+    let found = only(&report, Kind::Known);
+    assert!(matches!(doubts(found), [Doubt::Costly { .. }]));
+    // The second look reads only the cache, and must not forget what the scan saw.
+    let again = freespace_rules::recheck(
+        found,
+        &home.machine(0),
+        &freespace_rules::Catalog::built_in().unwrap(),
+    );
+    assert!(matches!(
+        again.unwrap().unwrap().verdict,
+        Verdict::Decide { .. }
+    ));
 }

@@ -3,7 +3,7 @@
 use freespace_scan::Tree;
 use freespace_verdict::{Doubt, Evidence, Hold, Restore, Usage};
 
-use crate::{Candidate, Catalog, Kind, Machine};
+use crate::{Candidate, Catalog, Kind, Machine, environments};
 
 const SMALLEST: u64 = 10_000_000;
 
@@ -30,6 +30,11 @@ pub(crate) fn find(tree: &Tree, machine: &Machine, catalog: &Catalog) -> Vec<Can
             if let Some(reason) = &rule.cost {
                 evidence.doubts.push(Doubt::Costly {
                     reason: reason.clone(),
+                });
+            }
+            if rule.environments && environments::may_link_into(tree, id, &machine.home) {
+                evidence.doubts.push(Doubt::Costly {
+                    reason: environments::LINKED.into(),
                 });
             }
             Some(Candidate {

@@ -3,12 +3,14 @@
 #   restore = "automatic" or a command; leave out when the content cannot come back
 #   topic   = what it holds, see `Topic`; leave out for packages
 #   cost    = why the user should decide even though it can be restored
+#   environments = true when Python environments may be made of links into it
 #   owner   = the program that alone may tidy it up; such a folder is never offered
 
 [[known]]
 name = "Python packages (uv)"
 paths = [".cache/uv", "AppData/Local/uv/cache"]
 restore = "automatic"
+environments = true
 
 [[known]]
 name = "Python packages (pip)"
@@ -123,6 +125,7 @@ cost = "Rust projects cannot be built without them"
 name = "Claude Code history"
 topic = "history"
 paths = [".claude/projects"]
+cost = "also holds what Claude remembers about your projects"
 
 [[known]]
 name = "Codex history"
@@ -222,6 +225,7 @@ restore = "automatic"
 name = "mise downloads"
 paths = ["Library/Caches/mise", ".cache/mise"]
 restore = "automatic"
+cost = "older versions of mise keep installed tools here"
 
 [[known]]
 name = "Colima downloads"

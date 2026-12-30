@@ -15,6 +15,7 @@
 ### Fixed
 
 - Linux: data of Flatpak programs and Podman's images and volumes could look like leftovers of a removed program. They now stay.
+- uv: its cache is a question when Python environments are linked to it, because they would stop working without it.
 
 ## 0.1.0
 

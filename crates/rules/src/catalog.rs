@@ -23,6 +23,9 @@ pub(crate) struct Known {
     pub paths: Vec<String>,
     restore: Option<String>,
     pub cost: Option<String>,
+    /// Python environments may be made of links into it, and would break without it.
+    #[serde(default)]
+    pub environments: bool,
     /// The program that alone may tidy it up. Never offered for removal.
     pub owner: Option<String>,
     #[serde(default)]

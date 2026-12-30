@@ -108,5 +108,8 @@
   "Podman images and volumes": "Obrazy i wolumeny Podmana",
   "Lima virtual machines": "Maszyny wirtualne Lima",
   "OrbStack containers": "Kontenery OrbStack",
-  "Flatpak programs": "Programy Flatpak"
+  "Flatpak programs": "Programy Flatpak",
+  "also holds what Claude remembers about your projects": "jest tu też to, co Claude pamięta o Twoich projektach",
+  "Python environments may be linked to it and would stop working": "środowiska Pythona mogą być z nim połączone i przestałyby działać",
+  "older versions of mise keep installed tools here": "starsze wersje mise trzymają tu zainstalowane narzędzia"
 }

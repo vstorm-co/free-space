@@ -4,6 +4,7 @@
 mod catalog;
 mod deps;
 mod docker;
+mod environments;
 mod git;
 mod known;
 mod machine;
