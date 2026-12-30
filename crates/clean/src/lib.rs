@@ -175,7 +175,13 @@ impl Cleaner {
     ) -> Result<(), Refusal> {
         let aside = self.aside(entry);
         // On another disk this fails and nothing happens, which is what we want.
-        files::set_aside(path, &aside)?;
+        files::move_folder(path, &aside).map_err(|e| {
+            if files::is_held(&e) {
+                Refusal::UsedMeanwhile
+            } else {
+                e.into()
+            }
+        })?;
         let now = facts();
         // A container started in the meantime may have opened something here before the
         // folder was moved out of its reach, and nothing would show it.
@@ -213,7 +219,7 @@ impl Cleaner {
             if files::exists(path) {
                 return Err(io::ErrorKind::AlreadyExists.into());
             }
-            fs::rename(&aside, path)?;
+            files::move_folder(&aside, path)?;
         }
         if files::exists(&kept) {
             files::delete_empty(&kept)?;

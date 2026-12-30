@@ -43,11 +43,11 @@ pub use names::polish;
 pub use recheck::recheck;
 pub use worktrees::{Unsaved, unsaved};
 
-/// Anything smaller is noise, including what is left after inner candidates are taken out.
 /// How long a scan may ask Windows who uses the folders it found.
 const ASKING: Duration = Duration::from_secs(60);
 /// The same for one folder that is about to be removed.
 pub const ASKING_AGAIN: Duration = Duration::from_secs(300);
+/// Anything smaller is noise, including what is left after inner candidates are taken out.
 const SMALLEST: u64 = 1_000_000;
 /// Days after which a program or project counts as abandoned.
 const LONG_UNUSED: u32 = 90;
