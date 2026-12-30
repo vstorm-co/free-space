@@ -80,10 +80,11 @@ pub(crate) fn inspect(tree: &Tree, machine: &Machine, id: DirId, dir: &Dir) -> O
     Some(candidate)
 }
 
-/// Programs keep their own `node_modules` in hidden folders and `Library`.
+/// Programs keep their own `node_modules` in hidden folders, `Library` and, on Linux, `snap`.
 pub(crate) fn in_visible_project(path: &Path, home: &Path) -> bool {
     path.strip_prefix(home).is_ok_and(|p| {
         !p.starts_with("Library")
+            && !p.starts_with("snap")
             && p.components().all(|c| {
                 let name = c.as_os_str().to_string_lossy();
                 !name.starts_with('.') && !is_rebuildable(Path::new(c.as_os_str()))

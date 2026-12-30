@@ -36,7 +36,7 @@ fn a_missing_home_is_an_error() {
     assert!(!out.status.success());
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn run(home: &std::path::Path, args: &[&str]) -> (bool, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_freespace"))
         .args(args)
@@ -48,7 +48,7 @@ fn run(home: &std::path::Path, args: &[&str]) -> (bool, String) {
     (out.status.success(), String::from_utf8(text).unwrap())
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn clean_removes_only_what_was_named_and_history_shows_it() {
     let home = tempfile::tempdir().unwrap();

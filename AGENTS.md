@@ -40,7 +40,7 @@ Dependencies point one way: `app` and `cli` use `clean`, `clean` uses `rules`, `
 - **New language:** a file next to `pl.ts`, a dictionary next to `pl.json`, a line in `app/src/core/i18n/index.ts`, and a variant of `Language` in `crates/cli/src/language.rs`. The compiler points at what is missing.
 - **New detector:** a file in `crates/rules/src`, a test in `crates/rules/tests/analyse.rs`, and a case in `every_byte_belongs_to_exactly_one_candidate` if it changes who owns bytes.
 - **New `Hold`, `Doubt`, `Kind` or `Topic`:** also `app/src/core/schema.ts`, `app/src/core/i18n`, `app/src/core/groups.ts` and `crates/cli/src/text.rs`. The page rejects answers it does not know.
-- **New system adapter:** open files in `crates/rules/src/machine.rs`, listing in `crates/scan/src/list`.
+- **New system adapter:** open files in `crates/rules/src/machine.rs` (Linux: `proc.rs`), listing in `crates/scan/src/list`.
 
 ## Checks
 
