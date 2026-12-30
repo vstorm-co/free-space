@@ -1188,7 +1188,7 @@ dependencies = [
 
 [[package]]
 name = "freespace-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dunce",
  "freespace-clean",
@@ -1209,7 +1209,7 @@ dependencies = [
 
 [[package]]
 name = "freespace-clean"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dunce",
  "freespace-rules",
@@ -1222,7 +1222,7 @@ dependencies = [
 
 [[package]]
 name = "freespace-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clap",
  "dunce",
@@ -1238,7 +1238,7 @@ dependencies = [
 
 [[package]]
 name = "freespace-rules"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dunce",
  "freespace-scan",
@@ -1253,7 +1253,7 @@ dependencies = [
 
 [[package]]
 name = "freespace-scan"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dunce",
  "libc",
@@ -1264,7 +1264,7 @@ dependencies = [
 
 [[package]]
 name = "freespace-verdict"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
 ]
