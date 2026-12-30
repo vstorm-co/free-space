@@ -1195,6 +1195,7 @@ dependencies = [
  "freespace-rules",
  "freespace-scan",
  "freespace-verdict",
+ "gio",
  "objc2",
  "objc2-app-kit",
  "objc2-core-graphics",
@@ -1205,6 +1206,8 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-opener",
  "tempfile",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

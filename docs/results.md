@@ -36,7 +36,7 @@ Press **One by one** next to **You decide** to answer one question at a time, th
 
 Nothing moves while you go through the cards. At the end you see the whole list and confirm it. You can go back to the list at any time and return to the same card.
 
-There are no cards for Docker. Program data, mail, messages, the trash and the photo library cannot be ticked either: tidy those up in the program they belong to. Moving to the Trash works on macOS.
+There are no cards for Docker. Program data, mail, messages, the trash and the photo library cannot be ticked either: tidy those up in the program they belong to. On Windows the Trash is the Recycle Bin. Windows deletes for good what does not fit in it; Free Space stops that, and the item stays.
 
 ## Why the button promises less than the size
 

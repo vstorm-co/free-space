@@ -64,13 +64,16 @@ async fn discard(
 
 #[tauri::command]
 fn open_trash(app: AppHandle) -> Result<(), Failure> {
-    let trash = app
-        .path()
-        .home_dir()
-        .map_err(Failure::other)?
-        .join(".Trash");
+    let place = if cfg!(windows) {
+        "shell:RecycleBinFolder".into()
+    } else if cfg!(target_os = "linux") {
+        "trash:///".into()
+    } else {
+        let home = app.path().home_dir().map_err(Failure::other)?;
+        home.join(".Trash").to_string_lossy().into_owned()
+    };
     app.opener()
-        .open_path(trash.to_string_lossy(), None::<&str>)
+        .open_path(place, None::<&str>)
         .map_err(Failure::other)
 }
 
