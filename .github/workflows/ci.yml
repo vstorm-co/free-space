@@ -59,6 +59,9 @@ jobs:
           cargo test -p freespace-rules --test linux --locked -- --ignored
           cargo test -p freespace-cli --test commands --locked -- --ignored
 
+      - name: Profiles of real browsers
+        if: runner.os == 'Windows'
+        run: cargo test -p freespace-rules --test windows --locked -- --ignored
       - name: The real Trash
         if: runner.os != 'macOS'
         run: cargo test -p freespace-app --lib --locked -- --ignored files_and_folders_go_to_the_trash

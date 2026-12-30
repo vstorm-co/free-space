@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use freespace_rules::{Catalog, Kind, Machine, analyse, scan_options};
+use freespace_rules::{Candidate, Catalog, Kind, Machine, analyse, recheck, scan_options};
 use freespace_scan::scan;
 use freespace_verdict::{Usage, Verdict};
 
@@ -213,6 +213,110 @@ fn a_running_program_holds_its_folder() {
     let original = PathBuf::from(std::env::var_os("ComSpec").unwrap());
     fs::copy(original, &tool).unwrap();
     home.is_held_by(Running::start(&mut shell(&tool)), "tool");
+}
+
+/// Chrome with 60 MB in its cache, and its history next to it.
+fn chrome() -> (Home, PathBuf) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = dunce::canonicalize(temp.path()).unwrap();
+    let profile = path.join(r"AppData\Local\Google\Chrome\User Data");
+    let cache = profile.join(r"Default\Cache\Cache_Data");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("index"), "x").unwrap();
+    fs::write(cache.join("f_1"), vec![1; 60_000_000]).unwrap();
+    fs::write(profile.join("Local State"), "{}").unwrap();
+    fs::write(profile.join(r"Default\History"), "mine").unwrap();
+    (Home { _temp: temp, path }, profile)
+}
+
+fn caches(home: &Home) -> Vec<Candidate> {
+    let machine = Machine::current(&home.path, false).unwrap();
+    let tree = scan(&home.path, &scan_options(&home.path)).unwrap();
+    let report = analyse(&tree, &machine, &Catalog::built_in().unwrap());
+    let found = report.candidates.into_iter();
+    found.filter(|c| c.kind == Kind::Known).collect()
+}
+
+#[test]
+fn the_cache_of_a_browser_is_safe_only_when_the_browser_is_closed() {
+    let (home, profile) = chrome();
+    let found = caches(&home);
+    let [cache] = &found[..] else {
+        panic!("{found:?}");
+    };
+    assert_eq!(cache.name, "Chrome: Cache");
+    assert_eq!(cache.path().unwrap(), profile.join(r"Default\Cache"));
+    assert_eq!(cache.verdict, Verdict::Safe { save_first: vec![] });
+
+    // Nothing in the cache itself is open.
+    let script = format!(
+        "$f = [IO.File]::Open('{}', 'Open', 'Read', 'ReadWrite, Delete')",
+        profile.join(r"Default\History").display()
+    );
+    let running = Running::script(&home, &script);
+    assert!(matches!(caches(&home)[0].verdict, Verdict::Keep { .. }));
+    // The second look before a removal reads the cache alone and must notice it too.
+    let again = || {
+        let machine = Machine::current(&home.path, false).unwrap();
+        let found = recheck(cache, &machine, &Catalog::built_in().unwrap());
+        found.unwrap().unwrap().verdict
+    };
+    assert!(matches!(again(), Verdict::Keep { .. }));
+    drop(running);
+    assert_eq!(again(), Verdict::Safe { save_first: vec![] });
+}
+
+#[test]
+fn a_cache_without_a_profile_is_not_offered() {
+    let (home, profile) = chrome();
+    fs::remove_file(profile.join("Local State")).unwrap();
+    assert!(caches(&home).is_empty());
+}
+
+/// Everything above stands on this: what runs keeps its profile open.
+#[test]
+#[ignore = "needs Google Chrome and Microsoft Edge"]
+fn real_browsers_keep_their_profile_open() {
+    let programs = PathBuf::from(std::env::var_os("ProgramFiles").unwrap());
+    let edge = PathBuf::from(std::env::var_os("ProgramFiles(x86)").unwrap());
+    for browser in [
+        programs.join(r"Google\Chrome\Application\chrome.exe"),
+        edge.join(r"Microsoft\Edge\Application\msedge.exe"),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let profile = dunce::canonicalize(temp.path()).unwrap().join("profile");
+        let mut running = Command::new(&browser)
+            .args(["--headless=new", "--disable-gpu", "--no-first-run"])
+            .arg("--remote-debugging-port=0")
+            .arg(format!("--user-data-dir={}", profile.display()))
+            .arg("about:blank")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        // Written once the browser and its helpers run.
+        for _ in 0..300 {
+            if profile.join("DevToolsActivePort").exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let started = profile.join("DevToolsActivePort").exists();
+        let machine = Machine::current(temp.path(), false).unwrap();
+        // Long enough for the browser to settle down after the start.
+        std::thread::sleep(Duration::from_secs(5));
+        let usage = machine.ask_usage(&profile, Instant::now() + Duration::from_secs(60));
+        let state = profile.join("Local State").is_file();
+        let index = profile.join(r"Default\Cache\Cache_Data\index").is_file();
+        running.kill().unwrap();
+        running.wait().unwrap();
+        assert!(started, "{browser:?} did not start");
+        assert!(
+            matches!(usage, Usage::InUse { .. }),
+            "{browser:?}: {usage:?}"
+        );
+        assert!(state && index, "{browser:?}: state {state}, cache {index}");
+    }
 }
 
 #[test]

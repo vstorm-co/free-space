@@ -50,7 +50,7 @@ In a project with fresh work they are a question, and only from 100 MB up, becau
 
 ## Packages and caches
 
-These come from a [list of known folders](https://github.com/vstorm-co/free-space/blob/main/crates/rules/rules.toml) with the program that owns each one. A cache in use stays. One that is expensive to download again, such as AI models, is a question. So is one that may hold something of your own, such as an emulator or a Conda environment. Chromium keeps caches inside the data of programs such as Slack or Obsidian. They are recognised by what is inside, and are safe only when the program is closed. On Windows they are not listed yet.
+These come from a [list of known folders](https://github.com/vstorm-co/free-space/blob/main/crates/rules/rules.toml) with the program that owns each one. A cache in use stays. One that is expensive to download again, such as AI models, is a question. So is one that may hold something of your own, such as an emulator or a Conda environment. Chromium keeps caches inside the data of programs such as Slack or Obsidian. They are recognised by what is inside, and are safe only when the program is closed. On Windows the program counts as closed when nothing in its whole profile is open. History, passwords and cookies are never part of it.
 
 Stores with their own way of tidying up, such as Podman, Lima, OrbStack and Flatpak, always stay.
 
