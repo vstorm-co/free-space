@@ -794,7 +794,7 @@ fn build_files_of_an_old_website_are_safe() {
     let report = home.report(30);
     let found = |name: &str| {
         let mut all = report.candidates.iter();
-        all.find(|c| c.name == name).unwrap()
+        all.find(|c| c.name.replace('\\', "/") == name).unwrap()
     };
     assert!(matches!(found("shop/.next").verdict, Verdict::Safe { .. }));
     // Nothing here says what would build it.
