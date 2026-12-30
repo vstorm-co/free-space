@@ -1,13 +1,15 @@
 use std::{
     io,
     path::{Path, PathBuf},
+    time::Instant,
 };
 
 use freespace_scan::{ScanOptions, Tree, scan};
 use freespace_verdict::{Doubt, judge};
 
 use crate::{
-    Candidate, Catalog, Kind, Location, Machine, deps, docker, environments, git, known, worktrees,
+    ASKING_AGAIN, Candidate, Catalog, Kind, Location, Machine, deps, docker, environments, git,
+    known, worktrees,
 };
 
 /// Looks at one candidate again, as it is now. `None` when it is gone or no longer
@@ -46,6 +48,7 @@ pub fn recheck(
             found.evidence.doubts.push(linked);
             found.verdict = judge(&found.evidence);
         }
+        crate::ask_usage(found, machine, Instant::now() + ASKING_AGAIN);
         crate::measure_exclusive(found, None);
     }
     Ok(found)

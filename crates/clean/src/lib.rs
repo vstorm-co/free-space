@@ -18,11 +18,12 @@ use std::{
     fs::{self, File, TryLockError},
     io,
     path::{Path, PathBuf},
+    time::Instant,
 };
 
 use freespace_rules::{
-    Candidate, Catalog, Kind, Location, Machine, Resource, Unsaved, data_dir, forget_worktree,
-    prune_build_cache, recheck, unsaved, worktree_origin,
+    ASKING_AGAIN, Candidate, Catalog, Kind, Location, Machine, Resource, Unsaved, data_dir,
+    forget_worktree, prune_build_cache, recheck, unsaved, worktree_origin,
 };
 use freespace_verdict::{Usage, Verdict};
 
@@ -174,11 +175,13 @@ impl Cleaner {
     ) -> Result<(), Refusal> {
         let aside = self.aside(entry);
         // On another disk this fails and nothing happens, which is what we want.
-        fs::rename(path, &aside)?;
+        files::set_aside(path, &aside)?;
         let now = facts();
         // A container started in the meantime may have opened something here before the
         // folder was moved out of its reach, and nothing would show it.
-        if now.usage(&aside) != Usage::Idle || now.is_in_container(path) {
+        if now.ask_usage(&aside, Instant::now() + ASKING_AGAIN) != Usage::Idle
+            || now.is_in_container(path)
+        {
             return Err(Refusal::UsedMeanwhile);
         }
         if entry.worktree.is_some() {

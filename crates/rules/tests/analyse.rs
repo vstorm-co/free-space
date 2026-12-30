@@ -71,6 +71,7 @@ impl Home {
             disk_used: None,
             full_access: false,
             open: self.open.clone(),
+            ask_about_files: false,
             check_docker: false,
         }
     }

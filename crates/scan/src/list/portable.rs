@@ -45,7 +45,8 @@ fn size_and_identity(meta: &fs::Metadata) -> (u64, Option<u64>, Option<(u64, u64
     (meta.blocks() * 512, Some(meta.dev()), shared)
 }
 
-/// The standard library reports neither allocated size nor link count on Windows.
+/// The standard library reports neither allocated size nor link count on Windows. Used
+/// there only for disks without the better listing.
 #[cfg(not(unix))]
 fn size_and_identity(meta: &fs::Metadata) -> (u64, Option<u64>, Option<(u64, u64)>) {
     (meta.len(), None, None)

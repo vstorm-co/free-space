@@ -103,6 +103,7 @@ impl Home {
                     })
                     .collect(),
             ),
+            ask_about_files: false,
             check_docker: false,
         }
     }

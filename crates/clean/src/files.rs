@@ -1,7 +1,11 @@
 use std::{
     fs, io,
     path::{Component, Path},
+    thread,
+    time::Duration,
 };
+
+use crate::Refusal;
 
 pub(crate) fn exists(path: &Path) -> bool {
     path.symlink_metadata().is_ok()
@@ -22,6 +26,25 @@ pub(crate) fn private_dir(path: &Path) -> io::Result<()> {
         fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
     }
     Ok(())
+}
+
+/// Moves the whole folder. Windows refuses while a program has anything open in it or works
+/// in it, also when it only looks for viruses, so this waits a moment.
+pub(crate) fn set_aside(from: &Path, to: &Path) -> Result<(), Refusal> {
+    let mut tries = 5;
+    loop {
+        tries -= 1;
+        match fs::rename(from, to) {
+            Err(e) if is_held(&e) && tries > 0 => thread::sleep(Duration::from_millis(300)),
+            Err(e) if is_held(&e) => return Err(Refusal::UsedMeanwhile),
+            result => return Ok(result?),
+        }
+    }
+}
+
+/// `ERROR_ACCESS_DENIED` for something inside, `ERROR_SHARING_VIOLATION` for the folder.
+fn is_held(error: &io::Error) -> bool {
+    cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32))
 }
 
 /// Moves `relative` between two folders on the same disk. Never overwrites.
