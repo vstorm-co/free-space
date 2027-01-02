@@ -37,15 +37,15 @@ tempfile.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The same version as the window uses.
-gio = "0.18"
+gio = "0.21"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
   "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Registry",
   "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem",
 ] }
 # Named by the code that `implement` writes.
-windows-core = "0.62"
+windows-core = "0.101"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
